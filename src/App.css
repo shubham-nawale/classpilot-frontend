@@ -10,6 +10,8 @@
   position: relative;
   z-index: 5;
   background: rgba(251, 250, 247, 0.94);
+  padding: 10px 0;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
 }
 
 .header-inner {
@@ -24,31 +26,40 @@
 .brand {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 7px;
   color: var(--ink);
   text-decoration: none;
-  font-size: 21px;
-  font-weight: 750;
-  letter-spacing: -1.1px;
+}
+
+.brand-wordmark {
+  width: 156px;
+  height: 65px;
+  display: block;
+  object-fit: contain;
+  mix-blend-mode: multiply;
 }
 
 .brand-mark {
-  width: 35px;
-  height: 35px;
+  width: 44px;
+  height: 44px;
   display: grid;
   place-items: center;
-  color: #fff;
-  background: var(--blue);
-  border-radius: 12px 12px 12px 4px;
-  transform: rotate(-3deg);
+  overflow: hidden;
+  flex: 0 0 auto;
+  background: transparent;
+  border-radius: 11px;
+  box-shadow: 0 5px 16px rgba(37, 88, 98, 0.14);
+}
+
+.brand-mark img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
 }
 
 .brand-mark svg {
-  transform: rotate(3deg);
-}
-
-.brand-period {
-  color: var(--orange);
+  transform: none;
 }
 
 .main-nav,
@@ -875,6 +886,11 @@
   border-radius: 10px 10px 10px 4px;
 }
 
+.site-footer .brand-wordmark {
+  width: 112px;
+  height: 47px;
+}
+
 .site-footer > p,
 .site-footer > span {
   color: #8b8e86;
@@ -951,6 +967,11 @@
   width: 31px;
   height: 31px;
   border-radius: 10px 10px 10px 4px;
+}
+
+.dialog-brand .brand-wordmark {
+  width: 116px;
+  height: 49px;
 }
 
 .auth-dialog .eyebrow {
@@ -1442,7 +1463,9 @@
 
 @media (max-width: 760px) {
   .role-dashboard {
-    grid-template-columns: 1fr;
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .workspace-sidebar {
@@ -1460,32 +1483,88 @@
 
   .workspace-sidebar nav {
     display: flex;
-    gap: 5px;
+    gap: 7px;
     overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+
+  .workspace-sidebar nav::-webkit-scrollbar {
+    display: none;
   }
 
   .workspace-sidebar nav a {
     flex: 0 0 auto;
-    padding: 9px;
+    padding: 9px 12px;
+    white-space: nowrap;
+    scroll-snap-align: start;
   }
 
   .workspace-content {
-    width: calc(100% - 40px);
-    padding: 36px 0 50px;
+    width: 100%;
+    max-width: 640px;
+    min-width: 0;
+    margin: 0 auto;
+    padding: 30px 18px 44px;
+  }
+
+  .workspace-content h1 {
+    max-width: 100%;
+    font-size: clamp(29px, 8vw, 38px);
+    line-height: 1.12;
+    letter-spacing: -0.8px;
+    overflow-wrap: anywhere;
+  }
+
+  .workspace-content .eyebrow {
+    line-height: 1.5;
+    letter-spacing: 0.9px;
+  }
+
+  .workspace-intro {
+    margin: 12px 0 24px;
+    font-size: 12px;
+    overflow-wrap: anywhere;
+  }
+
+  .workspace-grid,
+  .organization-choice-grid {
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .role-request-center,
+  .institution-manager {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .workspace-role-card {
+    min-width: 0;
+    padding: 19px;
+  }
+
+  .workspace-role-card > p {
+    min-height: 0;
   }
 }
 
 @media (max-width: 500px) {
   .workspace-topbar {
-    padding: 12px 20px;
+    min-height: 54px;
+    padding: 10px 18px;
     align-items: flex-start;
     flex-direction: column;
-    gap: 10px;
+    gap: 8px;
+    font-size: 10px;
   }
 
   .organization-picker {
     width: 100%;
     justify-content: space-between;
+    gap: 8px;
   }
 
   .organization-picker select {
@@ -1494,7 +1573,20 @@
   }
 
   .workspace-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .workspace-content {
+    width: 100%;
+    padding: 26px 16px 40px;
+  }
+
+  .workspace-content h1 {
+    font-size: clamp(27px, 8vw, 34px);
+  }
+
+  .workspace-sidebar {
+    padding: 10px 12px;
   }
 }
 
@@ -1532,8 +1624,23 @@
 
 @media (max-width: 720px) {
   .header-inner {
-    width: calc(100% - 40px);
+    width: calc(100% - 36px);
     height: 72px;
+  }
+
+  .brand {
+    gap: 5px;
+  }
+
+  .brand-mark {
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+  }
+
+  .brand-wordmark {
+    width: 132px;
+    height: 48px;
   }
 
   .header-actions {
@@ -1717,6 +1824,24 @@
 }
 
 @media (max-width: 390px) {
+  .header-inner {
+    width: calc(100% - 28px);
+  }
+
+  .brand {
+    gap: 4px;
+  }
+
+  .brand-mark {
+    width: 34px;
+    height: 34px;
+  }
+
+  .brand-wordmark {
+    width: 120px;
+    height: 44px;
+  }
+
   .hero-actions {
     align-items: flex-start;
     flex-direction: column;

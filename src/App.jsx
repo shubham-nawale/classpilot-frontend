@@ -72,8 +72,10 @@ function Icon({ name, size = 20, ...props }) {
 function Brand({ light = false }) {
   return (
     <a className={`brand${light ? ' brand-light' : ''}`} href="#top" aria-label="ClassPilot home">
-      <span className="brand-mark"><Icon name="book" size={21} /></span>
-      <span>classpilot<span className="brand-period">.</span></span>
+      <span className="brand-mark">
+        <img src="/main.png" alt="" />
+      </span>
+      <img className="brand-wordmark" src="/name.png" alt="ClassPilot" />
     </a>
   )
 }

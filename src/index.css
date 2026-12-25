@@ -48,3 +48,27 @@ a {
   color: #fff;
   background: #527b79;
 }
+
+button {
+  background-color: var(--blue);
+  color: white;
+  border: none;
+  padding: 0.5em 1em;
+  border-radius: 0.375em;
+  cursor: pointer;
+  transition: background-color 0.3s;
+}
+
+button:hover {
+  background-color: var(--blue-dark);
+}
+
+a {
+  color: var(--blue);
+  text-decoration: none;
+  transition: color 0.3s;
+}
+
+a:hover {
+  color: var(--blue-dark);
+}
