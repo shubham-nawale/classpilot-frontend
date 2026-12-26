@@ -29,9 +29,24 @@ export async function listInstitutionClasses(institutionId) {
   return response.data
 }
 
+export async function listClassSections(classId) {
+  const response = await apiRequest(
+    `/api/v1/role-requests/classes/${encodeURIComponent(classId)}/sections`,
+  )
+  return response.data
+}
+
 export async function submitRoleRequest(request) {
   const response = await apiRequest('/api/v1/role-requests', {
     method: 'POST',
+    body: JSON.stringify(request),
+  })
+  return response.data
+}
+
+export async function updateRoleRequest(requestId, request) {
+  const response = await apiRequest(`/api/v1/role-requests/${encodeURIComponent(requestId)}`, {
+    method: 'PATCH',
     body: JSON.stringify(request),
   })
   return response.data
@@ -61,9 +76,17 @@ export async function createClass(institutionId, name, code) {
   return response.data
 }
 
-export async function assignTeacher(classId, teacherUserId) {
+export async function createClassSection(classId, name, code) {
+  const response = await apiRequest(
+    `/api/v1/classes/${encodeURIComponent(classId)}/sections`,
+    { method: 'POST', body: JSON.stringify({ name, code }) },
+  )
+  return response.data
+}
+
+export async function assignTeacher(classId, teacherUserId, designation = {}) {
   return apiRequest(`/api/v1/classes/${encodeURIComponent(classId)}/teachers`, {
     method: 'POST',
-    body: JSON.stringify({ teacherUserId }),
+    body: JSON.stringify({ teacherUserId, ...designation }),
   })
 }

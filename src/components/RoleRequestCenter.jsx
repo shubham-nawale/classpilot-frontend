@@ -3,6 +3,8 @@ import {
   addRoleRequestMessage,
   assignTeacher,
   createClass,
+  createClassSection,
+  listClassSections,
   listInstitutionClasses,
   listOrganizationAdminRequests,
   listOrganizationInstitutions,
@@ -10,7 +12,10 @@ import {
   listRoleRequests,
   reviewRoleRequest,
   submitRoleRequest,
+  updateRoleRequest,
 } from '../services/roleRequestService'
+
+const latestAllowedBirthDate = new Date().toISOString().slice(0, 10)
 
 const requestableRoles = [
   { value: 'ORGANIZATION_ADMIN', label: 'Organization admin' },
@@ -37,9 +42,10 @@ function formatRecipientRole(role) {
   return labels[role] || role.replaceAll('_', ' ')
 }
 
-function RequestCard({ request, reviewer, onMessage, onReview }) {
+function RequestCard({ request, reviewer, onEdit, onMessage, onReview }) {
   const [message, setMessage] = useState('')
   const [isSending, setIsSending] = useState(false)
+  const [isEditing, setIsEditing] = useState(false)
   const [error, setError] = useState('')
 
   async function sendMessage(event) {
@@ -100,6 +106,32 @@ function RequestCard({ request, reviewer, onMessage, onReview }) {
                 <dd>{request.className}<small>Class ID: {request.classId}</small></dd>
               </div>
             )}
+            {request.sectionName && (
+              <div>
+                <dt>Division</dt>
+                <dd>{request.sectionName}</dd>
+              </div>
+            )}
+            {reviewer && request.requestedRole === 'STUDENT' && (
+              <>
+                {request.studentDateOfBirth && (
+                  <div><dt>Date of birth</dt><dd>{request.studentDateOfBirth}</dd></div>
+                )}
+                {request.studentGender && (
+                  <div><dt>Gender</dt><dd>{request.studentGender}</dd></div>
+                )}
+                {request.guardianName && (
+                  <div>
+                    <dt>Guardian</dt>
+                    <dd>
+                      {request.guardianName} · {request.guardianRelationship}
+                      {request.guardianPhone && <small>{request.guardianPhone}</small>}
+                      {request.guardianEmail && <small>{request.guardianEmail}</small>}
+                    </dd>
+                  </div>
+                )}
+              </>
+            )}
             {!reviewer && request.reviewRecipients?.length > 0 && (
               <div>
                 <dt>Sent to</dt>
@@ -128,7 +160,29 @@ function RequestCard({ request, reviewer, onMessage, onReview }) {
         {request.messages.length === 0 && <p className="request-thread-empty">No messages yet.</p>}
       </div>
 
-      {request.status === 'PENDING' || request.status === 'NEEDS_INFORMATION' ? (
+      {!reviewer && (request.status === 'PENDING' || request.status === 'NEEDS_INFORMATION') && (
+        <div className="request-actions">
+          <button
+            className="request-button request-button-secondary"
+            onClick={() => setIsEditing((current) => !current)}
+            type="button"
+          >
+            {isEditing ? 'Cancel editing' : 'Edit request'}
+          </button>
+        </div>
+      )}
+      {isEditing && (
+        <EditRequestForm
+          onCancel={() => setIsEditing(false)}
+          onSave={async (details) => {
+            await onEdit(request, details)
+            setIsEditing(false)
+          }}
+          request={request}
+        />
+      )}
+
+      {!isEditing && (request.status === 'PENDING' || request.status === 'NEEDS_INFORMATION') ? (
         <form
           className="request-reply-form"
           onSubmit={reviewer ? (event) => event.preventDefault() : sendMessage}
@@ -174,15 +228,265 @@ function RequestCard({ request, reviewer, onMessage, onReview }) {
   )
 }
 
-export default function RoleRequestCenter({ authContext }) {
+function EditRequestForm({ request, onSave, onCancel }) {
+  const [organizationId, setOrganizationId] = useState(request.organizationId)
+  const [role, setRole] = useState(request.requestedRole)
+  const [institutionId, setInstitutionId] = useState(request.institutionId || '')
+  const [classId, setClassId] = useState(request.classId || '')
+  const [sectionId, setSectionId] = useState(request.sectionId || '')
+  const [institutions, setInstitutions] = useState([])
+  const [classes, setClasses] = useState([])
+  const [sections, setSections] = useState([])
+  const [studentDateOfBirth, setStudentDateOfBirth] = useState(request.studentDateOfBirth || '')
+  const [studentGender, setStudentGender] = useState(request.studentGender || '')
+  const [guardianName, setGuardianName] = useState(request.guardianName || '')
+  const [guardianRelationship, setGuardianRelationship] = useState(request.guardianRelationship || '')
+  const [guardianPhone, setGuardianPhone] = useState(request.guardianPhone || '')
+  const [guardianEmail, setGuardianEmail] = useState(request.guardianEmail || '')
+  const [isSaving, setIsSaving] = useState(false)
+  const [error, setError] = useState('')
+  const needsInstitution = role !== 'ORGANIZATION_ADMIN'
+  const needsClass = role === 'STUDENT'
+
+  useEffect(() => {
+    let active = true
+    if (!organizationId.trim() || !needsInstitution) {
+      return () => {
+        active = false
+      }
+    }
+    listOrganizationInstitutions(organizationId.trim())
+      .then((items) => {
+        if (active) setInstitutions(items)
+      })
+      .catch((loadError) => {
+        if (active) {
+          setInstitutions([])
+          setError(loadError.message)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [needsInstitution, organizationId])
+
+  useEffect(() => {
+    let active = true
+    if (!needsClass || !institutionId) {
+      return () => {
+        active = false
+      }
+    }
+    listInstitutionClasses(institutionId)
+      .then((items) => {
+        if (active) setClasses(items)
+      })
+      .catch((loadError) => {
+        if (active) {
+          setClasses([])
+          setError(loadError.message)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [institutionId, needsClass])
+
+  useEffect(() => {
+    let active = true
+    if (!needsClass || !classId) {
+      return () => {
+        active = false
+      }
+    }
+    listClassSections(classId)
+      .then((items) => {
+        if (active) setSections(items)
+      })
+      .catch((loadError) => {
+        if (active) {
+          setSections([])
+          setError(loadError.message)
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [classId, needsClass])
+
+  async function submit(event) {
+    event.preventDefault()
+    setIsSaving(true)
+    setError('')
+    try {
+      await onSave({
+        organizationId: organizationId.trim(),
+        role,
+        institutionId: needsInstitution ? institutionId : null,
+        classId: needsClass ? classId : null,
+        sectionId: needsClass ? sectionId : null,
+        expectedVersion: request.version,
+        studentDateOfBirth: needsClass ? studentDateOfBirth : null,
+        studentGender: needsClass ? studentGender : null,
+        guardianName: needsClass ? guardianName : null,
+        guardianRelationship: needsClass ? guardianRelationship : null,
+        guardianPhone: needsClass ? guardianPhone : null,
+        guardianEmail: needsClass ? guardianEmail : null,
+      })
+    } catch (saveError) {
+      setError(saveError.message)
+    } finally {
+      setIsSaving(false)
+    }
+  }
+
+  return (
+    <form className="role-request-form request-edit-form" onSubmit={submit}>
+      <div className="request-form-intro">
+        <span className="request-step">Edit</span>
+        <div><h3>Edit role request</h3><p>Conversation messages remain in the request history.</p></div>
+      </div>
+      <label>
+        Organization ID
+        <input
+          maxLength={36}
+          onChange={(event) => {
+            setOrganizationId(event.target.value)
+            setInstitutionId('')
+            setClassId('')
+            setSectionId('')
+            setInstitutions([])
+            setClasses([])
+            setSections([])
+          }}
+          required
+          value={organizationId}
+        />
+      </label>
+      <label>
+        Requested role
+        <select onChange={(event) => {
+          const nextRole = event.target.value
+          setRole(nextRole)
+          if (nextRole === 'ORGANIZATION_ADMIN') {
+            setInstitutionId('')
+            setInstitutions([])
+            setSectionId('')
+            setSections([])
+          }
+          if (nextRole !== 'STUDENT') {
+            setClassId('')
+            setSectionId('')
+            setClasses([])
+            setSections([])
+          }
+        }} required value={role}>
+          {requestableRoles.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      {needsInstitution && (
+        <label>
+          Institution
+          <select
+            onChange={(event) => {
+              setInstitutionId(event.target.value)
+              setClassId('')
+              setSectionId('')
+              setClasses([])
+              setSections([])
+            }}
+            required
+            value={institutionId}
+          >
+            <option value="">Choose an institution</option>
+            {institutions.map((institution) => (
+              <option key={institution.id} value={institution.id}>
+                {institution.name} ({institution.code})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {needsClass && (
+        <label>
+          Class
+          <select onChange={(event) => {
+            setClassId(event.target.value)
+            setSectionId('')
+            setSections([])
+          }} required value={classId}>
+            <option value="">Choose your class</option>
+            {classes.map((schoolClass) => (
+              <option key={schoolClass.id} value={schoolClass.id}>
+                {schoolClass.name} ({schoolClass.code})
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {needsClass && (
+        <label>
+          Division / section
+          <select onChange={(event) => setSectionId(event.target.value)} required value={sectionId}>
+            <option value="">Choose a division</option>
+            {sections.map((section) => (
+              <option key={section.id} value={section.id}>{section.name} ({section.code})</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {needsClass && (
+        <>
+          <label>Date of birth<input onChange={(event) => setStudentDateOfBirth(event.target.value)} required type="date" value={studentDateOfBirth} /></label>
+          <label>Gender (optional)<input maxLength={30} onChange={(event) => setStudentGender(event.target.value)} value={studentGender} /></label>
+          <label>Guardian name<input maxLength={150} onChange={(event) => setGuardianName(event.target.value)} required value={guardianName} /></label>
+          <label>Guardian relationship<input maxLength={40} onChange={(event) => setGuardianRelationship(event.target.value)} required value={guardianRelationship} /></label>
+          <label>Guardian phone<input maxLength={30} onChange={(event) => setGuardianPhone(event.target.value)} required type="tel" value={guardianPhone} /></label>
+          <label>Guardian email (optional)<input maxLength={254} onChange={(event) => setGuardianEmail(event.target.value)} type="email" value={guardianEmail} /></label>
+        </>
+      )}
+      {error && <p className="request-error" role="alert">{error}</p>}
+      <div className="request-actions">
+        <button className="request-button request-button-secondary" onClick={onCancel} type="button">
+          Cancel
+        </button>
+        <button
+          className="request-button request-button-primary"
+          disabled={isSaving || !role || (needsInstitution && !institutionId) || (needsClass && (!classId || !sectionId))}
+          type="submit"
+        >
+          {isSaving ? 'Saving…' : 'Save request'}
+        </button>
+      </div>
+    </form>
+  )
+}
+
+export default function RoleRequestCenter({ authContext, initialTab = 'request' }) {
   const isSuperAdmin = authContext.roles.includes('ROLE_SUPER_ADMIN')
+  const isScopedInstitutionAdmin = authContext.roles.includes('ROLE_INSTITUTION_ADMIN')
+    && !authContext.roles.includes('ROLE_ADMIN')
+    && !isSuperAdmin
   const canReview = authContext.roles.some((role) =>
-    ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN'].includes(role),
+    ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN', 'ROLE_TEACHER'].includes(role),
   )
-  const canManageClasses = authContext.roles.some((role) =>
-    ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN'].includes(role),
+  const canManageClasses = isSuperAdmin || Boolean(authContext.activeOrganizationId
+    && authContext.roles.some((role) => ['ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN'].includes(role)))
+  const scopedManagerInstitutions = useMemo(
+    () => (authContext.organizations || [])
+      .filter((organization) => !authContext.activeOrganizationId
+        || organization.organizationId === authContext.activeOrganizationId)
+      .flatMap((organization) => organization.institutions || [])
+      .filter((institution) => (institution.roles || []).includes('ROLE_INSTITUTION_ADMIN'))
+      .map((institution) => ({
+        id: institution.institutionId,
+        name: institution.name,
+      })),
+    [authContext.activeOrganizationId, authContext.organizations],
   )
-  const [activeTab, setActiveTab] = useState('request')
+  const [activeTab, setActiveTab] = useState(initialTab)
   const [role, setRole] = useState('')
   const [organizationId, setOrganizationId] = useState(
     authContext.activeOrganizationId || '',
@@ -190,8 +494,10 @@ export default function RoleRequestCenter({ authContext }) {
   const [institutionId, setInstitutionId] = useState('')
   const [institutionSearch, setInstitutionSearch] = useState('')
   const [classId, setClassId] = useState('')
+  const [sectionId, setSectionId] = useState('')
   const [institutionOptions, setInstitutionOptions] = useState([])
   const [classOptions, setClassOptions] = useState([])
+  const [sectionOptions, setSectionOptions] = useState([])
   const [mine, setMine] = useState([])
   const [inbox, setInbox] = useState([])
   const [adminRequests, setAdminRequests] = useState([])
@@ -200,11 +506,21 @@ export default function RoleRequestCenter({ authContext }) {
   const [loading, setLoading] = useState(false)
   const [className, setClassName] = useState('')
   const [classCode, setClassCode] = useState('')
+  const [sectionName, setSectionName] = useState('')
+  const [sectionCode, setSectionCode] = useState('')
   const [teacherUserId, setTeacherUserId] = useState('')
+  const [assignAsClassTeacher, setAssignAsClassTeacher] = useState(false)
+  const [managerSectionId, setManagerSectionId] = useState('')
+  const [managerSections, setManagerSections] = useState([])
+  const [teachingSubject, setTeachingSubject] = useState('')
   const [managerInstitutionId, setManagerInstitutionId] = useState('')
   const [managerInstitutions, setManagerInstitutions] = useState([])
   const [managerClassId, setManagerClassId] = useState('')
   const [managerClasses, setManagerClasses] = useState([])
+  const [settingUpStandardClasses, setSettingUpStandardClasses] = useState(false)
+  const managerInstitutionOptions = isScopedInstitutionAdmin
+    ? scopedManagerInstitutions
+    : managerInstitutions
 
   const isOrgAdminRequest = role === 'ORGANIZATION_ADMIN'
   const needsInstitution = Boolean(role && !isOrgAdminRequest)
@@ -329,6 +645,8 @@ export default function RoleRequestCenter({ authContext }) {
   async function loadClasses(nextInstitutionId) {
     setInstitutionId(nextInstitutionId)
     setClassId('')
+    setSectionId('')
+    setSectionOptions([])
     if (!nextInstitutionId) {
       setClassOptions([])
       return
@@ -338,6 +656,18 @@ export default function RoleRequestCenter({ authContext }) {
     } catch (loadError) {
       setError(loadError.message)
       setClassOptions([])
+    }
+  }
+
+  async function loadSections(nextClassId) {
+    setClassId(nextClassId)
+    setSectionId('')
+    setSectionOptions([])
+    if (!nextClassId) return
+    try {
+      setSectionOptions(await listClassSections(nextClassId))
+    } catch (loadError) {
+      setError(loadError.message)
     }
   }
 
@@ -353,10 +683,19 @@ export default function RoleRequestCenter({ authContext }) {
         role,
         institutionId: isOrgAdminRequest ? null : institutionId,
         classId: needsClass ? classId : null,
+        sectionId: needsClass ? sectionId : null,
+        studentDateOfBirth: needsClass ? formData.get('studentDateOfBirth') : null,
+        studentGender: needsClass ? String(formData.get('studentGender') || '').trim() || null : null,
+        guardianName: needsClass ? formData.get('guardianName') : null,
+        guardianRelationship: needsClass ? formData.get('guardianRelationship') : null,
+        guardianPhone: needsClass ? formData.get('guardianPhone') : null,
+        guardianEmail: needsClass ? String(formData.get('guardianEmail') || '').trim() || null : null,
         message: String(formData.get('message') || '').trim() || null,
       })
       form.reset()
       setRole('')
+      setSectionId('')
+      setSectionOptions([])
       setNotice('Your role request was submitted to the appropriate reviewers.')
       await refresh()
     } catch (submitError) {
@@ -367,6 +706,17 @@ export default function RoleRequestCenter({ authContext }) {
   async function handleMessage(requestId, message) {
     await addRoleRequestMessage(requestId, message)
     await refresh()
+  }
+
+  async function handleEdit(request, details) {
+    const updatedRequest = await updateRoleRequest(request.id, details)
+    if (!updatedRequest?.id) {
+      throw new Error('The server did not return the updated role request.')
+    }
+    setMine((current) => current.map((item) => (
+      item.id === request.id ? updatedRequest : item
+    )))
+    setNotice('Role request updated.')
   }
 
   async function handleReview(request, decision, message) {
@@ -403,6 +753,8 @@ export default function RoleRequestCenter({ authContext }) {
   async function loadManagerClasses(nextInstitutionId) {
     setManagerInstitutionId(nextInstitutionId)
     setManagerClassId('')
+    setManagerSectionId('')
+    setManagerSections([])
     if (!nextInstitutionId) {
       setManagerClasses([])
       return
@@ -415,6 +767,18 @@ export default function RoleRequestCenter({ authContext }) {
     }
   }
 
+  async function loadManagerSections(nextClassId) {
+    setManagerClassId(nextClassId)
+    setManagerSectionId('')
+    setManagerSections([])
+    if (!nextClassId) return
+    try {
+      setManagerSections(await listClassSections(nextClassId))
+    } catch (loadError) {
+      setError(loadError.message)
+    }
+  }
+
   async function handleCreateClass(event) {
     event.preventDefault()
     setError('')
@@ -424,6 +788,7 @@ export default function RoleRequestCenter({ authContext }) {
       setNotice('Class created. Assign an active teacher to route student requests.')
       setClassName('')
       setClassCode('')
+      setManagerClasses(await listInstitutionClasses(managerInstitutionId))
       if (managerInstitutionId === institutionId) await loadClasses(managerInstitutionId)
     } catch (createError) {
       setError(createError.message)
@@ -435,11 +800,65 @@ export default function RoleRequestCenter({ authContext }) {
     setError('')
     setNotice('')
     try {
-      await assignTeacher(managerClassId, teacherUserId.trim())
-      setNotice('Teacher assigned to the selected class.')
+      await assignTeacher(managerClassId, teacherUserId.trim(), {
+        classTeacher: assignAsClassTeacher,
+        sectionId: assignAsClassTeacher ? managerSectionId : null,
+        teachingSubject: assignAsClassTeacher ? teachingSubject.trim() : null,
+      })
+      setNotice(assignAsClassTeacher
+        ? 'Class teacher assigned to the selected division.'
+        : 'Teacher assigned to the selected class.')
       setTeacherUserId('')
+      setTeachingSubject('')
     } catch (assignError) {
       setError(assignError.message)
+    }
+  }
+
+  async function handleCreateSection(event) {
+    event.preventDefault()
+    setError('')
+    setNotice('')
+    try {
+      await createClassSection(managerClassId, sectionName.trim(), sectionCode.trim())
+      setNotice('Division/section created. Students can select it when requesting enrollment.')
+      setSectionName('')
+      setSectionCode('')
+      if (managerClassId === classId) {
+        setSectionOptions(await listClassSections(managerClassId))
+      }
+    } catch (createError) {
+      setError(createError.message)
+    }
+  }
+
+  async function handleSetUpStandardClasses() {
+    setError('')
+    setNotice('')
+    setSettingUpStandardClasses(true)
+    try {
+      const existingClasses = await listInstitutionClasses(managerInstitutionId)
+      for (let grade = 5; grade <= 10; grade++) {
+        const classCode = `STD-${grade}`
+        let schoolClass = existingClasses.find(
+          (item) => item.code?.toUpperCase() === classCode,
+        )
+        if (!schoolClass) {
+          schoolClass = await createClass(managerInstitutionId, `Standard ${grade}`, classCode)
+          existingClasses.push(schoolClass)
+        }
+        const existingSections = await listClassSections(schoolClass.id)
+        for (const division of ['A', 'B', 'C']) {
+          if (existingSections.some((section) => section.code?.toUpperCase() === division)) continue
+          await createClassSection(schoolClass.id, `Division ${division}`, division)
+        }
+      }
+      setManagerClasses(await listInstitutionClasses(managerInstitutionId))
+      setNotice('Standards 5–10 are ready, each with divisions A, B, and C.')
+    } catch (setupError) {
+      setError(`Standard class setup stopped. Refresh and retry to continue: ${setupError.message}`)
+    } finally {
+      setSettingUpStandardClasses(false)
     }
   }
 
@@ -586,14 +1005,39 @@ export default function RoleRequestCenter({ authContext }) {
             )}
             {needsClass && (
               <label>
-                Class
-                <select onChange={(event) => setClassId(event.target.value)} required value={classId}>
-                  <option value="">Choose your class</option>
+                Class / grade
+                <select onChange={(event) => loadSections(event.target.value)} required value={classId}>
+                  <option value="">Choose your class/grade</option>
                   {classOptions.map((schoolClass) => (
                     <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name} ({schoolClass.code})</option>
                   ))}
                 </select>
               </label>
+            )}
+            {needsClass && (
+              <>
+                <label>
+                  Division / section
+                  <select
+                    disabled={!classId}
+                    name="sectionId"
+                    onChange={(event) => setSectionId(event.target.value)}
+                    required
+                    value={sectionId}
+                  >
+                    <option value="">Choose a division</option>
+                    {sectionOptions.map((section) => (
+                      <option key={section.id} value={section.id}>{section.name} ({section.code})</option>
+                    ))}
+                  </select>
+                </label>
+                <label>Date of birth<input max={latestAllowedBirthDate} name="studentDateOfBirth" required type="date" /></label>
+                <label>Gender (optional)<input maxLength={30} name="studentGender" /></label>
+                <label>Guardian name<input maxLength={150} name="guardianName" required /></label>
+                <label>Guardian relationship<input maxLength={40} name="guardianRelationship" placeholder="Parent, grandparent, legal guardian" required /></label>
+                <label>Guardian phone<input maxLength={30} name="guardianPhone" required type="tel" /></label>
+                <label>Guardian email (optional)<input maxLength={254} name="guardianEmail" type="email" /></label>
+              </>
             )}
             <label className="request-message-field">
               Note for the reviewer <span>Optional</span>
@@ -607,14 +1051,14 @@ export default function RoleRequestCenter({ authContext }) {
                 : role === 'INSTITUTION_ADMIN'
                   ? 'Institution administrator requests go to Organization Admins; a platform administrator can also review them.'
                 : role === 'STUDENT'
-                  ? 'Student requests go to an Institution Admin for the selected institution.'
+                  ? 'Student requests go to teachers and Institution Admins for the selected institution.'
                   : role === 'TEACHER'
                     ? 'Teacher requests go to an Institution Admin for the selected institution.'
                     : role === 'PARENT'
                       ? 'Parent / guardian requests go to an Institution Admin for the selected institution.'
                       : 'Choose a role to see who will review it.'}
             </p>
-            <button className="request-button request-button-primary" disabled={!role || (needsInstitution && !institutionId) || (needsClass && !classId)} type="submit">
+            <button className="request-button request-button-primary" disabled={!role || (needsInstitution && !institutionId) || (needsClass && (!classId || !sectionId))} type="submit">
               Submit request
             </button>
           </div>
@@ -626,6 +1070,7 @@ export default function RoleRequestCenter({ authContext }) {
           empty="You have no role requests yet."
           requests={mine}
           reviewer={false}
+          onEdit={handleEdit}
           onMessage={handleMessage}
         />
       )}
@@ -641,30 +1086,49 @@ export default function RoleRequestCenter({ authContext }) {
       )}
 
       {activeTab === 'classes' && canManageClasses && (
+        <>
+        <div className="standard-class-setup">
+          <div>
+            <h3>Quick setup: Standards 5–10</h3>
+            <p>Create any missing classes and A, B, and C divisions for your selected institution.</p>
+          </div>
+          <button
+            className="request-button request-button-primary"
+            disabled={!managerInstitutionId || settingUpStandardClasses}
+            onClick={handleSetUpStandardClasses}
+            type="button"
+          >
+            {settingUpStandardClasses ? 'Setting up classes…' : 'Set up standards 5–10'}
+          </button>
+        </div>
         <div className="class-management-grid">
           <form className="role-request-form" onSubmit={handleCreateClass}>
-            <div className="request-form-intro"><span className="request-step">A</span><div><h3>Create a class</h3><p>Classes are scoped to one institution.</p></div></div>
+            <div className="request-form-intro"><span className="request-step">A</span><div><h3>Create a class</h3><p>{isScopedInstitutionAdmin ? 'Classes are limited to your assigned institution.' : 'Classes are scoped to one institution in your organization.'}</p></div></div>
+            {!isScopedInstitutionAdmin && (
+              <>
+                <label>
+                  Organization ID
+                  <input
+                    list="known-organizations"
+                    onChange={(event) => setOrganizationId(event.target.value)}
+                    required
+                    value={organizationId}
+                  />
+                </label>
+                <button
+                  className="request-button request-button-secondary"
+                  onClick={() => loadManagerInstitutions(organizationId)}
+                  type="button"
+                >
+                  Find institutions
+                </button>
+              </>
+            )}
             <label>
-              Organization ID
-              <input
-                list="known-organizations"
-                onChange={(event) => setOrganizationId(event.target.value)}
-                required
-                value={organizationId}
-              />
-            </label>
-            <button
-              className="request-button request-button-secondary"
-              onClick={() => loadManagerInstitutions(organizationId)}
-              type="button"
-            >
-              Find institutions
-            </button>
-            <label>
-              Institution
+              {isScopedInstitutionAdmin ? 'Your institution' : 'Institution'}
               <select onChange={(event) => setManagerInstitutionId(event.target.value)} required value={managerInstitutionId}>
                 <option value="">Choose an institution</option>
-                {managerInstitutions.map((institution) => (
+                {managerInstitutionOptions.map((institution) => (
                   <option key={institution.id} value={institution.id}>{institution.name}</option>
                 ))}
               </select>
@@ -673,19 +1137,19 @@ export default function RoleRequestCenter({ authContext }) {
             <label>Class code<input maxLength={50} onChange={(event) => setClassCode(event.target.value)} required value={classCode} /></label>
             <button className="request-button request-button-primary" disabled={!managerInstitutionId} type="submit">Create class</button>
           </form>
-          <form className="role-request-form" onSubmit={handleAssignTeacher}>
-            <div className="request-form-intro"><span className="request-step">B</span><div><h3>Assign a teacher</h3><p>Only active teachers in this institution can be assigned.</p></div></div>
+          <form className="role-request-form" onSubmit={handleCreateSection}>
+            <div className="request-form-intro"><span className="request-step">B</span><div><h3>Add a division / section</h3><p>Sections belong to a class/grade and keep enrollment placement explicit.</p></div></div>
             <label>
-              Institution
+              {isScopedInstitutionAdmin ? 'Your institution' : 'Institution'}
               <select onChange={(event) => loadManagerClasses(event.target.value)} required value={managerInstitutionId}>
                 <option value="">Choose an institution</option>
-                {managerInstitutions.map((institution) => (
+                {managerInstitutionOptions.map((institution) => (
                   <option key={institution.id} value={institution.id}>{institution.name}</option>
                 ))}
               </select>
             </label>
             <label>
-              Class
+              Class / grade
               <select onChange={(event) => setManagerClassId(event.target.value)} required value={managerClassId}>
                 <option value="">Choose a class</option>
                 {managerClasses.map((schoolClass) => (
@@ -693,22 +1157,94 @@ export default function RoleRequestCenter({ authContext }) {
                 ))}
               </select>
             </label>
+            <label>Division name<input maxLength={80} onChange={(event) => setSectionName(event.target.value)} required value={sectionName} /></label>
+            <label>Division code<input maxLength={30} onChange={(event) => setSectionCode(event.target.value)} placeholder="e.g. A" required value={sectionCode} /></label>
+            <button className="request-button request-button-primary" disabled={!managerClassId} type="submit">Create division</button>
+          </form>
+          <form className="role-request-form" onSubmit={handleAssignTeacher}>
+            <div className="request-form-intro"><span className="request-step">C</span><div><h3>Assign a teacher</h3><p>Active teachers can teach classes; each teacher can be class teacher for one division in this institution.</p></div></div>
+            <label>
+              {isScopedInstitutionAdmin ? 'Your institution' : 'Institution'}
+              <select onChange={(event) => loadManagerClasses(event.target.value)} required value={managerInstitutionId}>
+                <option value="">Choose an institution</option>
+                {managerInstitutionOptions.map((institution) => (
+                  <option key={institution.id} value={institution.id}>{institution.name}</option>
+                ))}
+              </select>
+            </label>
+            <label>
+              Class
+              <select onChange={(event) => loadManagerSections(event.target.value)} required value={managerClassId}>
+                <option value="">Choose a class</option>
+                {managerClasses.map((schoolClass) => (
+                  <option key={schoolClass.id} value={schoolClass.id}>{schoolClass.name}</option>
+                ))}
+              </select>
+            </label>
             <label>Teacher user ID<input maxLength={36} onChange={(event) => setTeacherUserId(event.target.value)} placeholder="User ID from an approved teacher request" required value={teacherUserId} /></label>
-            <button className="request-button request-button-primary" disabled={!managerClassId} type="submit">Assign teacher</button>
+            <label className="request-checkbox">
+              <input
+                checked={assignAsClassTeacher}
+                onChange={(event) => {
+                  setAssignAsClassTeacher(event.target.checked)
+                  if (!event.target.checked) {
+                    setManagerSectionId('')
+                    setTeachingSubject('')
+                  }
+                }}
+                type="checkbox"
+              />
+              Assign as class teacher
+            </label>
+            {assignAsClassTeacher && (
+              <>
+                <label>
+                  Division
+                  <select
+                    onChange={(event) => setManagerSectionId(event.target.value)}
+                    required
+                    value={managerSectionId}
+                  >
+                    <option value="">Choose a division</option>
+                    {managerSections.map((section) => (
+                      <option key={section.id} value={section.id}>{section.name}</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Teaching subject
+                  <input
+                    maxLength={100}
+                    onChange={(event) => setTeachingSubject(event.target.value)}
+                    required
+                    value={teachingSubject}
+                  />
+                </label>
+              </>
+            )}
+            <button
+              className="request-button request-button-primary"
+              disabled={!managerClassId || (assignAsClassTeacher && (!managerSectionId || !teachingSubject.trim()))}
+              type="submit"
+            >
+              Assign teacher
+            </button>
           </form>
         </div>
+        </>
       )}
     </section>
   )
 }
 
-function RequestList({ requests, empty, reviewer, onMessage, onReview }) {
+function RequestList({ requests, empty, reviewer, onEdit, onMessage, onReview }) {
   if (requests.length === 0) return <div className="request-empty">{empty}</div>
   return (
     <div className="role-request-list">
       {requests.map((request) => (
         <RequestCard
           key={request.id}
+          onEdit={onEdit}
           onMessage={onMessage}
           onReview={onReview}
           request={request}

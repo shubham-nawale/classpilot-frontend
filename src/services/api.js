@@ -17,11 +17,12 @@ export class ApiRequestError extends Error {
 export async function apiRequest(path, options = {}) {
   const { authenticated = true, ...requestOptions } = options
   const token = window.sessionStorage.getItem('classpilot.auth.token')
+  const isFormData = typeof FormData !== 'undefined' && requestOptions.body instanceof FormData
   const response = await fetch(`${apiBaseUrl}${path}`, {
     ...requestOptions,
     headers: {
       Accept: 'application/json',
-      ...(requestOptions.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(requestOptions.body && !isFormData ? { 'Content-Type': 'application/json' } : {}),
       ...(authenticated && token ? { Authorization: `Bearer ${token}` } : {}),
       ...requestOptions.headers,
     },

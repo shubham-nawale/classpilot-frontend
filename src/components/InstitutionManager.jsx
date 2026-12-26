@@ -116,7 +116,7 @@ export default function InstitutionManager({ authContext, initialOrganizationId 
         <div>
           <p className="eyebrow">ORGANIZATION STRUCTURE</p>
           <h2 id="institution-manager-heading">Institutions</h2>
-          <p>Create and organize schools or learning centers within an organization.</p>
+          <p>Create schools, coaching centers, or other institutions under your organization.</p>
         </div>
         <button
           className="request-refresh"
