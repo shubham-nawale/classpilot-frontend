@@ -4,6 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import RoleRequestCenter from './RoleRequestCenter'
 import {
   addRoleRequestMessage,
+  assignTeacher,
+  createClass,
+  createClassSection,
+  listClassSections,
   listInstitutionClasses,
   listOrganizationAdminRequests,
   listOrganizationInstitutions,
@@ -11,12 +15,15 @@ import {
   listRoleRequests,
   reviewRoleRequest,
   submitRoleRequest,
+  updateRoleRequest,
 } from '../services/roleRequestService'
 
 vi.mock('../services/roleRequestService', () => ({
   addRoleRequestMessage: vi.fn(),
   assignTeacher: vi.fn(),
   createClass: vi.fn(),
+  createClassSection: vi.fn(),
+  listClassSections: vi.fn(),
   listInstitutionClasses: vi.fn(),
   listOrganizationAdminRequests: vi.fn(),
   listOrganizationInstitutions: vi.fn(),
@@ -24,6 +31,7 @@ vi.mock('../services/roleRequestService', () => ({
   listRoleRequests: vi.fn(),
   reviewRoleRequest: vi.fn(),
   submitRoleRequest: vi.fn(),
+  updateRoleRequest: vi.fn(),
 }))
 
 const studentRequest = {
@@ -37,6 +45,8 @@ const studentRequest = {
   institutionName: 'North Campus',
   classId: 'class-1',
   className: 'Grade 8A',
+  sectionId: 'section-a',
+  sectionName: 'Division A',
   requestedRole: 'STUDENT',
   status: 'PENDING',
   createdAt: '2026-12-20T10:00:00Z',
@@ -66,12 +76,175 @@ beforeEach(() => {
   listInstitutionClasses.mockResolvedValue([
     { id: 'class-1', name: 'Grade 8A', code: 'G8A', institutionId: 'institution-1' },
   ])
+  listClassSections.mockResolvedValue([
+    { id: 'section-a', name: 'Division A', code: 'A' },
+  ])
   submitRoleRequest.mockResolvedValue(studentRequest)
+  createClassSection.mockResolvedValue({ id: 'section-a' })
   reviewRoleRequest.mockResolvedValue({ ...studentRequest, status: 'APPROVED' })
+  updateRoleRequest.mockResolvedValue({
+    ...studentRequest,
+    requestedRole: 'TEACHER',
+    classId: null,
+    className: null,
+    version: 4,
+  })
 })
 
 describe('role request UI', () => {
-  it('submits student requests with organization, institution, and class scope', async () => {
+  it('limits institution admins to creating classes in their assigned institution', async () => {
+    const user = userEvent.setup()
+    const context = authContext(['ROLE_USER', 'ROLE_INSTITUTION_ADMIN'])
+    context.activeOrganizationId = 'org-1'
+    context.organizations = [{
+      organizationId: 'org-1',
+      institutions: [
+        {
+          institutionId: 'institution-1',
+          name: 'North Campus',
+          roles: ['ROLE_INSTITUTION_ADMIN'],
+        },
+        {
+          institutionId: 'institution-2',
+          name: 'South Campus',
+          roles: ['ROLE_TEACHER'],
+        },
+      ],
+    }]
+    render(<RoleRequestCenter authContext={context} />)
+
+    await user.click(screen.getByRole('tab', { name: /Classes/ }))
+
+    const institutionSelects = screen.getAllByLabelText('Your institution')
+    expect(Array.from(institutionSelects[0].options).map((option) => option.textContent))
+      .toEqual(['Choose an institution', 'North Campus'])
+    expect(screen.queryByLabelText('Organization ID')).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Find institutions' })).toBeNull()
+    expect(listOrganizationInstitutions).not.toHaveBeenCalled()
+    await user.selectOptions(institutionSelects[0], 'institution-1')
+    await user.type(screen.getByLabelText('Class name'), 'Grade 9')
+    await user.type(screen.getByLabelText('Class code'), 'G9')
+    await user.click(screen.getByRole('button', { name: 'Create class' }))
+
+    await waitFor(() => expect(createClass).toHaveBeenCalledWith(
+      'institution-1',
+      'Grade 9',
+      'G9',
+    ))
+    await user.selectOptions(screen.getByLabelText('Class / grade'), 'class-1')
+    await user.type(screen.getByLabelText('Division name'), 'Division A')
+    await user.type(screen.getByLabelText('Division code'), 'A')
+    await user.click(screen.getByRole('button', { name: 'Create division' }))
+    await waitFor(() => expect(createClassSection).toHaveBeenCalledWith(
+      'class-1',
+      'Division A',
+      'A',
+    ))
+  }, 15000)
+
+  it('lets an institution admin designate a teacher for one division and subject', async () => {
+    const user = userEvent.setup()
+    const context = authContext(['ROLE_USER', 'ROLE_INSTITUTION_ADMIN'])
+    context.activeOrganizationId = 'org-1'
+    context.organizations = [{
+      organizationId: 'org-1',
+      institutions: [{
+        institutionId: 'institution-1',
+        name: 'North Campus',
+        roles: ['ROLE_INSTITUTION_ADMIN'],
+      }],
+    }]
+    render(<RoleRequestCenter authContext={context} />)
+
+    await user.click(screen.getByRole('tab', { name: /Classes/ }))
+    await user.selectOptions(screen.getAllByLabelText('Your institution')[2], 'institution-1')
+    await waitFor(() => expect(screen.getByLabelText('Class').options).toHaveLength(2))
+    await user.selectOptions(await screen.findByLabelText('Class'), 'class-1')
+    await user.click(screen.getByLabelText('Assign as class teacher'))
+    await user.selectOptions(await screen.findByLabelText('Division'), 'section-a')
+    await user.type(screen.getByLabelText('Teaching subject'), 'Mathematics')
+    await user.type(screen.getByLabelText('Teacher user ID'), 'teacher-user-1')
+    await user.click(screen.getByRole('button', { name: 'Assign teacher' }))
+
+    await waitFor(() => expect(assignTeacher).toHaveBeenCalledWith(
+      'class-1',
+      'teacher-user-1',
+      {
+        classTeacher: true,
+        sectionId: 'section-a',
+        teachingSubject: 'Mathematics',
+      },
+    ))
+    expect(await screen.findByRole('status')).toBeTruthy()
+  })
+
+  it('creates missing Standards 5 to 10 and divisions A, B, and C', async () => {
+    const user = userEvent.setup()
+    const context = authContext(['ROLE_USER', 'ROLE_INSTITUTION_ADMIN'])
+    context.activeOrganizationId = 'org-1'
+    context.organizations = [{
+      organizationId: 'org-1',
+      institutions: [{
+        institutionId: 'institution-1',
+        name: 'North Campus',
+        roles: ['ROLE_INSTITUTION_ADMIN'],
+      }],
+    }]
+    listInstitutionClasses.mockResolvedValue([])
+    listClassSections.mockResolvedValue([])
+    createClass.mockImplementation(async (institutionId, name, code) => ({
+      id: `class-${code}`,
+      institutionId,
+      name,
+      code,
+    }))
+    render(<RoleRequestCenter authContext={context} />)
+
+    await user.click(screen.getByRole('tab', { name: /Classes/ }))
+    await user.selectOptions(screen.getAllByLabelText('Your institution')[0], 'institution-1')
+    await user.click(screen.getByRole('button', { name: 'Set up standards 5–10' }))
+
+    expect(await screen.findByText('Standards 5–10 are ready, each with divisions A, B, and C.')).toBeTruthy()
+    expect(createClass).toHaveBeenCalledTimes(6)
+    expect(createClass).toHaveBeenNthCalledWith(1, 'institution-1', 'Standard 5', 'STD-5')
+    expect(createClass).toHaveBeenNthCalledWith(6, 'institution-1', 'Standard 10', 'STD-10')
+    expect(createClassSection).toHaveBeenCalledTimes(18)
+    expect(createClassSection).toHaveBeenNthCalledWith(1, 'class-STD-5', 'Division A', 'A')
+    expect(createClassSection).toHaveBeenNthCalledWith(18, 'class-STD-10', 'Division C', 'C')
+  })
+
+  it('lets requesters edit the role and scope of an open request', async () => {
+    listRoleRequests.mockResolvedValue([studentRequest])
+    const user = userEvent.setup()
+    render(<RoleRequestCenter authContext={authContext()} />)
+
+    await user.click(screen.getByRole('tab', { name: /My requests/ }))
+    await user.click(await screen.findByRole('button', { name: 'Edit request' }))
+    await user.selectOptions(screen.getByLabelText('Requested role'), 'TEACHER')
+    await user.click(screen.getByRole('button', { name: 'Save request' }))
+
+    await waitFor(() => expect(updateRoleRequest).toHaveBeenCalledWith(
+      studentRequest.id,
+      {
+        organizationId: 'org-1',
+        role: 'TEACHER',
+        institutionId: 'institution-1',
+        classId: null,
+        sectionId: null,
+        expectedVersion: 3,
+        studentDateOfBirth: null,
+        studentGender: null,
+        guardianName: null,
+        guardianRelationship: null,
+        guardianPhone: null,
+        guardianEmail: null,
+      },
+    ))
+    expect(await screen.findByText('Role request updated.')).toBeTruthy()
+    expect(screen.getByText('Teacher')).toBeTruthy()
+  })
+
+  it('submits student requests with a section and core guardian details', async () => {
     const user = userEvent.setup()
     render(<RoleRequestCenter authContext={authContext()} />)
 
@@ -80,7 +253,13 @@ describe('role request UI', () => {
     await user.selectOptions(screen.getByLabelText('Requested role'), 'STUDENT')
     await user.selectOptions(screen.getByLabelText('Institution'), 'institution-1')
     await waitFor(() => expect(listInstitutionClasses).toHaveBeenCalledWith('institution-1'))
-    await user.selectOptions(await screen.findByLabelText('Class'), 'class-1')
+    await user.selectOptions(await screen.findByLabelText('Class / grade'), 'class-1')
+    await waitFor(() => expect(listClassSections).toHaveBeenCalledWith('class-1'))
+    await user.selectOptions(await screen.findByLabelText('Division / section'), 'section-a')
+    await user.type(screen.getByLabelText('Date of birth'), '2012-04-12')
+    await user.type(screen.getByLabelText('Guardian name'), 'Alex Student')
+    await user.type(screen.getByLabelText('Guardian relationship'), 'Parent')
+    await user.type(screen.getByLabelText('Guardian phone'), '5551234567')
     await user.type(screen.getByLabelText(/Note for the reviewer/), 'I am enrolled in Grade 8A.')
     await user.click(screen.getByRole('button', { name: 'Submit request' }))
 
@@ -90,6 +269,13 @@ describe('role request UI', () => {
         role: 'STUDENT',
         institutionId: 'institution-1',
         classId: 'class-1',
+        sectionId: 'section-a',
+        studentDateOfBirth: '2012-04-12',
+        studentGender: null,
+        guardianName: 'Alex Student',
+        guardianRelationship: 'Parent',
+        guardianPhone: '5551234567',
+        guardianEmail: null,
         message: 'I am enrolled in Grade 8A.',
       })
     })
@@ -112,6 +298,13 @@ describe('role request UI', () => {
       role: 'ORGANIZATION_ADMIN',
       institutionId: null,
       classId: null,
+      sectionId: null,
+      studentDateOfBirth: null,
+      studentGender: null,
+      guardianName: null,
+      guardianRelationship: null,
+      guardianPhone: null,
+      guardianEmail: null,
       message: null,
     }))
   })
@@ -138,6 +331,13 @@ describe('role request UI', () => {
       role: 'INSTITUTION_ADMIN',
       institutionId: 'institution-2',
       classId: null,
+      sectionId: null,
+      studentDateOfBirth: null,
+      studentGender: null,
+      guardianName: null,
+      guardianRelationship: null,
+      guardianPhone: null,
+      guardianEmail: null,
       message: null,
     }))
   })
@@ -301,6 +501,18 @@ describe('role request UI', () => {
     ))
     expect(await screen.findByText('Request approved.')).toBeTruthy()
     expect(screen.queryByRole('article')).toBeNull()
+  })
+
+  it('shows student requests in the review inbox for teachers', async () => {
+    listReviewInbox.mockResolvedValue([studentRequest])
+    const user = userEvent.setup()
+    render(<RoleRequestCenter authContext={authContext(['ROLE_USER', 'ROLE_TEACHER'])} />)
+
+    await user.click(screen.getByRole('tab', { name: /Review inbox/ }))
+
+    expect(await screen.findByText('Sam Student')).toBeTruthy()
+    expect(screen.getByText('Grade 8A')).toBeTruthy()
+    expect(screen.getByText('North Campus')).toBeTruthy()
   })
 
   it('keeps a successful approval successful without a follow-up inbox request', async () => {

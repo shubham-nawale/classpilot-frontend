@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   getAuthContext,
+  changeTemporaryPassword,
   registerUser,
   selectOrganizationContext,
   signIn,
@@ -17,11 +18,20 @@ import {
 } from './services/firebaseAuth'
 import { validateRegistration } from './services/registrationValidation'
 import RoleRequestCenter from './components/RoleRequestCenter'
+import RoleAssignmentManager from './components/RoleAssignmentManager'
 import InstitutionManager from './components/InstitutionManager'
 import OrganizationCreator from './components/OrganizationCreator'
+import StudentRecordsManager from './components/StudentRecordsManager'
+import WorkspaceOverview from './components/WorkspaceOverview'
+import LearningWorkspace from './components/LearningWorkspace'
 import './App.css'
 
 const currentYear = new Date().getFullYear()
+const selectableAccountRoles = [
+  { value: 'STUDENT', label: 'Student' },
+  { value: 'TEACHER', label: 'Teacher' },
+  { value: 'PARENT', label: 'Guardian' },
+]
 
 const icons = {
   arrow: (
@@ -83,6 +93,62 @@ function Brand({ light = false }) {
 function FieldError({ errors, field }) {
   if (!errors[field]) return null
   return <span className="field-error" id={`${field}-error`}>{errors[field]}</span>
+}
+
+function PasswordChangePrompt({ onChanged, onSignOut }) {
+  const [password, setPassword] = useState('')
+  const [confirmation, setConfirmation] = useState('')
+  const [error, setError] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  async function submit(event) {
+    event.preventDefault()
+    setError('')
+    if (password.length < 8 || password.length > 72 || new TextEncoder().encode(password).length > 72) {
+      setError('Choose a password between 8 and 72 characters and no more than 72 UTF-8 bytes.')
+      return
+    }
+    if (password !== confirmation) {
+      setError('The passwords do not match.')
+      return
+    }
+    setSaving(true)
+    try {
+      await changeTemporaryPassword(password)
+      onChanged()
+    } catch (changeError) {
+      setError(changeError.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <div className="dialog-backdrop password-change-backdrop" role="presentation">
+      <section className="auth-dialog" role="dialog" aria-modal="true" aria-labelledby="password-change-title">
+        <p className="eyebrow">SECURE YOUR ACCOUNT</p>
+        <h2 id="password-change-title">Set a new password</h2>
+        <p className="dialog-subtitle">Your school provided a temporary password. Create a personal password to continue.</p>
+        <form className="auth-form" onSubmit={submit}>
+          <div className="auth-field">
+            <label htmlFor="new-password">New password</label>
+            <input id="new-password" autoComplete="new-password" maxLength={72} minLength={8}
+              onChange={(event) => setPassword(event.target.value)} required type="password" value={password} />
+          </div>
+          <div className="auth-field">
+            <label htmlFor="confirm-new-password">Confirm new password</label>
+            <input id="confirm-new-password" autoComplete="new-password" maxLength={72} minLength={8}
+              onChange={(event) => setConfirmation(event.target.value)} required type="password" value={confirmation} />
+          </div>
+          {error && <p className="form-notice notice-error" role="alert">{error}</p>}
+          <button className="button button-primary auth-submit" disabled={saving} type="submit">
+            {saving ? 'Updating…' : 'Update password'}
+          </button>
+        </form>
+        <button className="button button-quiet" onClick={onSignOut} type="button">Sign out</button>
+      </section>
+    </div>
+  )
 }
 
 function AuthDialog({ mode, onClose, onModeChange, onAuthenticated }) {
@@ -169,6 +235,15 @@ function AuthDialog({ mode, onClose, onModeChange, onAuthenticated }) {
     const formData = new FormData(event.currentTarget)
     const username = formData.get('username')
     const password = formData.get('password')
+    const selectedRole = formData.get('role')
+
+    if (isSignup && !selectableAccountRoles.some((role) => role.value === selectedRole)) {
+      setFieldErrors({ role: 'Choose Student, Teacher, or Guardian.' })
+      setNoticeType('error')
+      setNotice('Please choose your role to continue.')
+      setIsSubmitting(false)
+      return
+    }
 
     if (isSignup) {
       const registration = {
@@ -394,6 +469,26 @@ function AuthDialog({ mode, onClose, onModeChange, onAuthenticated }) {
               <FieldError errors={fieldErrors} field="displayName" />
             </div>
           )}
+          {isSignup && (
+            <div className="auth-field">
+              <label htmlFor="accountRole">Role</label>
+              <select
+                id="accountRole"
+                name="role"
+                required
+                defaultValue=""
+                aria-invalid={Boolean(fieldErrors.role)}
+                aria-describedby={fieldErrors.role ? 'role-error' : undefined}
+                onChange={() => clearFieldError('role')}
+              >
+                <option value="" disabled>Select your role</option>
+                {selectableAccountRoles.map((role) => (
+                  <option key={role.value} value={role.value}>{role.label}</option>
+                ))}
+              </select>
+              <FieldError errors={fieldErrors} field="role" />
+            </div>
+          )}
           <div className="auth-field">
             <label htmlFor="username">{isSignup ? 'Choose a username' : 'Username'}</label>
             <input
@@ -487,49 +582,61 @@ function AuthDialog({ mode, onClose, onModeChange, onAuthenticated }) {
   )
 }
 
-const roleWorkspaces = [
-  {
-    role: 'ROLE_SUPER_ADMIN',
-    title: 'Platform administration',
-    description: 'Manage the ClassPilot platform and oversee school organizations.',
-    modules: ['Platform overview', 'Organizations', 'Platform access'],
-  },
-  {
-    role: 'ROLE_ADMIN',
-    title: 'Organization administration',
-    description: 'Coordinate your organization, institutions, and school community.',
-    modules: ['Organization overview', 'Institutions', 'People and roles'],
-  },
-  {
-    role: 'ROLE_TEACHER',
-    title: 'Teacher workspace',
-    description: 'Keep classes, learning materials, and student progress together.',
-    modules: ['My classes', 'Lessons and materials', 'Attendance'],
-  },
-  {
-    role: 'ROLE_STUDENT',
-    title: 'Student workspace',
-    description: 'See your learning, assignments, and upcoming school activities.',
-    modules: ['My learning', 'Assignments', 'Schedule'],
-  },
-  {
-    role: 'ROLE_PARENT',
-    title: 'Family workspace',
-    description: 'Stay connected to your child’s learning and school community.',
-    modules: ['Child progress', 'Attendance and notes', 'School messages'],
-  },
-]
+function userRoleLabels(roles) {
+  if (roles.includes('ROLE_SUPER_ADMIN')) return ['Platform Admin']
+  const labels = {
+    ROLE_ADMIN: 'Organization Admin',
+    ROLE_INSTITUTION_ADMIN: 'Institution Admin',
+    ROLE_TEACHER: 'Teacher',
+    ROLE_STUDENT: 'Student',
+    ROLE_PARENT: 'Parent',
+    ROLE_ACCOUNTANT: 'Accountant',
+  }
+  const recognizedRoles = roles.map((role) => labels[role]).filter(Boolean)
+  return recognizedRoles.length > 0 ? [...new Set(recognizedRoles)] : ['ClassPilot member']
+}
 
 function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrganization, notice }) {
   const [createdOrganizationId, setCreatedOrganizationId] = useState('')
+  const [activePage, setActivePage] = useState('overview')
   const isSuperAdmin = authContext.roles.includes('ROLE_SUPER_ADMIN')
-  const activeOrganization = authContext.organizations.find(
-    (organization) => organization.organizationId === authContext.activeOrganizationId,
+  const canManageOrganization = authContext.roles.some(
+    (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN'].includes(role),
   )
-  const workspaces = roleWorkspaces.filter((workspace) => authContext.roles.includes(workspace.role))
+  const canManageRoles = authContext.roles.some(
+    (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN'].includes(role),
+  )
+  const canManageStudents = authContext.roles.some(
+    (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN', 'ROLE_TEACHER'].includes(role),
+  )
+  const canViewLearning = authContext.roles.some(
+    (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN', 'ROLE_TEACHER', 'ROLE_STUDENT'].includes(role),
+  )
+  const roleLabels = userRoleLabels(authContext.roles)
   const isOrganizationSelectionRequired = !authContext.activeOrganizationId
-    && authContext.organizations.length > 1
+    && authContext.organizations.length > 0
     && !authContext.roles.includes('ROLE_SUPER_ADMIN')
+  const pages = [
+    { id: 'overview', label: 'Overview' },
+    { id: 'requests', label: 'Role requests' },
+    ...(canManageRoles ? [
+      { id: 'classes', label: 'Classes & divisions' },
+      { id: 'people', label: 'People & roles' },
+    ] : []),
+    ...(canViewLearning ? [{
+      id: 'learning',
+      label: authContext.roles.includes('ROLE_STUDENT')
+        ? 'My learning'
+        : authContext.roles.includes('ROLE_INSTITUTION_ADMIN')
+          ? 'Class learning'
+          : authContext.roles.includes('ROLE_TEACHER')
+          ? 'My classes'
+          : 'Class learning',
+    }] : []),
+    ...(canManageStudents ? [{ id: 'students', label: 'Students' }] : []),
+    ...(canManageOrganization ? [{ id: 'institutions', label: 'Institutions' }] : []),
+  ]
+  const selectedPage = pages.find((page) => page.id === activePage) || pages[0]
 
   return (
     <section className="role-dashboard">
@@ -537,20 +644,27 @@ function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrga
         <Brand />
         <p className="workspace-label">YOUR WORKSPACE</p>
         <nav aria-label="Workspace navigation">
-          <a className="workspace-nav-active" href="#workspace-home">Overview</a>
-          {workspaces.flatMap((workspace) => workspace.modules).map((module) => (
-            <a href="#workspace-modules" key={module}>{module}</a>
+          {pages.map((page) => (
+            <button
+              aria-current={selectedPage.id === page.id ? 'page' : undefined}
+              className={selectedPage.id === page.id ? 'workspace-nav-active' : ''}
+              key={page.id}
+              onClick={() => setActivePage(page.id)}
+              type="button"
+            >
+              {page.label}
+            </button>
           ))}
         </nav>
         <div className="workspace-account">
-          <span className="workspace-avatar">{authContext.username.slice(0, 1).toUpperCase()}</span>
-          <span><strong>{authContext.displayName || authContext.username}</strong><small>{workspaces[0]?.title || 'ClassPilot member'}</small></span>
+          <span className="workspace-avatar">{(authContext.displayName || authContext.username).slice(0, 1).toUpperCase()}</span>
+          <span><strong>{authContext.displayName || authContext.username}</strong><small>{roleLabels.join(' · ')}</small></span>
         </div>
       </div>
 
       <div className="workspace-main" id="workspace-home">
         <div className="workspace-topbar">
-          <span>ClassPilot workspace</span>
+          <span>ClassPilot <span aria-hidden="true">/</span> {selectedPage.label}</span>
           {authContext.organizations.length > 0 && (
             <label className="organization-picker">
               <span>Organization</span>
@@ -572,65 +686,60 @@ function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrga
         </div>
 
         <div className="workspace-content">
-          <p className="eyebrow">WELCOME TO YOUR LEARNING COMMUNITY</p>
-          <h1>{isOrganizationSelectionRequired
-            ? 'Choose your organization'
-            : activeOrganization?.name || 'A brighter way to learn together'}</h1>
-          <p className="workspace-intro">
-            {isOrganizationSelectionRequired
-              ? 'You belong to more than one organization. Select one to load the right role-based workspace.'
-              : `Signed in as ${authContext.username}. Your workspace and access are based on your verified account roles.`}
-          </p>
           {notice && <p className="form-notice notice-error" role="status">{notice}</p>}
 
-          {isOrganizationSelectionRequired ? (
-            <div className="organization-choice-grid">
-              {authContext.organizations.map((organization) => (
-                <button
-                  className="organization-choice"
-                  key={organization.organizationId}
-                  onClick={() => onOrganizationChange(organization.organizationId)}
-                  type="button"
-                >
-                  <strong>{organization.name}</strong>
-                  <span>{organization.roles.map((role) => role.replace(/^ROLE_/, '').replaceAll('_', ' ')).join(' · ')}</span>
-                </button>
-              ))}
-            </div>
-          ) : workspaces.length > 0 ? (
-            <div className="workspace-grid" id="workspace-modules">
-              {workspaces.map((workspace) => (
-                <article className="workspace-role-card" key={workspace.role}>
-                  <span className="workspace-role-label">{workspace.title}</span>
-                  <p>{workspace.description}</p>
-                  <div className="workspace-module-list">
-                    {workspace.modules.map((module) => (
-                      <div className="workspace-module" key={module}>
-                        <span className="module-mark"><Icon name="check" size={15} /></span>
-                        <span>{module}</span>
-                      </div>
+          {selectedPage.id === 'overview' && (
+            <>
+              {isOrganizationSelectionRequired && (
+                <>
+                  <div className="organization-selection-heading">
+                    <p className="eyebrow">CHOOSE YOUR WORKSPACE</p>
+                    <h1>Choose your organization</h1>
+                    <p>Select the organization you want to work in. Your permissions will update with that workspace.</p>
+                  </div>
+                  <div className="organization-choice-grid">
+                    {authContext.organizations.map((organization) => (
+                      <button
+                        className="organization-choice"
+                        key={organization.organizationId}
+                        onClick={() => onOrganizationChange(organization.organizationId)}
+                        type="button"
+                      >
+                        <strong>{organization.name}</strong>
+                        <span>{organization.roles.map((role) => role.replace(/^ROLE_/, '').replaceAll('_', ' ')).join(' · ')}</span>
+                      </button>
                     ))}
                   </div>
-                </article>
-              ))}
-            </div>
-          ) : (
-            <div className="workspace-empty">
-              <span className="workspace-empty-icon"><Icon name="book" size={25} /></span>
-              <h2>Your ClassPilot account is ready</h2>
-              <p>Your role-based school workspace will appear after an organization invites you and assigns your role.</p>
-            </div>
+                </>
+              )}
+              <WorkspaceOverview authContext={authContext} onNavigate={setActivePage} />
+            </>
           )}
-          <RoleRequestCenter authContext={authContext} />
-          {isSuperAdmin && (
-            <OrganizationCreator onCreated={(organization) => setCreatedOrganizationId(organization.id)} />
+          {selectedPage.id === 'requests' && <RoleRequestCenter authContext={authContext} />}
+          {selectedPage.id === 'classes' && canManageRoles && (
+            <RoleRequestCenter authContext={authContext} initialTab="classes" />
           )}
-          {authContext.roles.some((role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN'].includes(role)) && (
-            <InstitutionManager
-              key={`${authContext.activeOrganizationId || 'platform'}-${createdOrganizationId}`}
+          {selectedPage.id === 'learning' && canViewLearning && <LearningWorkspace authContext={authContext} />}
+          {selectedPage.id === 'students' && (
+            <StudentRecordsManager
+              key={authContext.activeOrganizationId || 'unscoped'}
               authContext={authContext}
-              initialOrganizationId={createdOrganizationId}
+              isSwitchingOrganization={isSwitchingOrganization}
+              onOrganizationChange={onOrganizationChange}
             />
+          )}
+          {selectedPage.id === 'people' && canManageRoles && <RoleAssignmentManager authContext={authContext} />}
+          {selectedPage.id === 'institutions' && canManageOrganization && (
+            <>
+              {isSuperAdmin && (
+                <OrganizationCreator onCreated={(organization) => setCreatedOrganizationId(organization.id)} />
+              )}
+              <InstitutionManager
+                key={`${authContext.activeOrganizationId || 'platform'}-${createdOrganizationId}`}
+                authContext={authContext}
+                initialOrganizationId={createdOrganizationId}
+              />
+            </>
           )}
         </div>
       </div>
@@ -683,13 +792,15 @@ function App() {
   }
 
   async function handleOrganizationChange(organizationId) {
-    if (!organizationId || organizationId === authContext?.activeOrganizationId) return
+    if (!organizationId || organizationId === authContext?.activeOrganizationId) return true
     setIsSwitchingOrganization(true)
     setOrganizationSwitchError('')
     try {
       setAuthContext(await selectOrganizationContext(organizationId))
+      return true
     } catch (error) {
       setOrganizationSwitchError(error instanceof Error ? error.message : 'Unable to switch organization.')
+      return false
     } finally {
       setIsSwitchingOrganization(false)
     }
@@ -703,8 +814,8 @@ function App() {
   }
 
   return (
-    <div className="site-shell" id="top">
-      <header className="site-header">
+    <div className={`site-shell${authContext ? ' site-shell-authenticated' : ''}`} id="top">
+      <header className={`site-header${authContext ? ' site-header-authenticated' : ''}`}>
         <div className="header-inner">
           <Brand />
           <button
@@ -723,7 +834,10 @@ function App() {
             <div className="mobile-nav-actions">
               {authenticatedUsername ? (
                 <>
-                  <span className="account-status">Signed in as <strong>{authenticatedUsername}</strong></span>
+                  <span className="account-status">
+                    Signed in as <strong>{authenticatedUsername}</strong>
+                    <span> · Role: {userRoleLabels(authContext.roles).join(' · ')}</span>
+                  </span>
                   <button className="button button-quiet" type="button" onClick={handleSignOut}>Log out</button>
                 </>
               ) : (
@@ -737,7 +851,10 @@ function App() {
           <div className="header-actions">
             {authenticatedUsername ? (
               <>
-                <span className="account-status">Signed in as <strong>{authenticatedUsername}</strong></span>
+                <span className="account-status">
+                  Signed in as <strong>{authenticatedUsername}</strong>
+                  <span> · Role: {userRoleLabels(authContext.roles).join(' · ')}</span>
+                </span>
                 <button className="button button-quiet" type="button" onClick={handleSignOut}>Log out</button>
               </>
             ) : (
@@ -753,8 +870,9 @@ function App() {
       </header>
 
       <main className={authContext ? 'authenticated-main' : ''}>
-        {authContext && (
+        {authContext && !authContext.mustChangePassword && (
           <RoleBasedDashboard
+            key={authContext.activeOrganizationId || 'unscoped'}
             authContext={authContext}
             isSwitchingOrganization={isSwitchingOrganization}
             notice={organizationSwitchError}
@@ -900,6 +1018,12 @@ function App() {
           onClose={closeAuth}
           onAuthenticated={handleAuthenticated}
           onModeChange={setAuthMode}
+        />
+      )}
+      {authContext?.mustChangePassword && (
+        <PasswordChangePrompt
+          onChanged={() => setAuthContext(getAuthContext())}
+          onSignOut={handleSignOut}
         />
       )}
     </div>

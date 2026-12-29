@@ -22,6 +22,8 @@ vi.mock('./services/roleRequestService', () => ({
   addRoleRequestMessage: vi.fn().mockResolvedValue(undefined),
   assignTeacher: vi.fn().mockResolvedValue(undefined),
   createClass: vi.fn().mockResolvedValue(undefined),
+  createClassSection: vi.fn().mockResolvedValue(undefined),
+  listClassSections: vi.fn().mockResolvedValue([]),
   listInstitutionClasses: vi.fn().mockResolvedValue([]),
   listOrganizationAdminRequests: vi.fn().mockResolvedValue([]),
   listOrganizationInstitutions: vi.fn().mockResolvedValue([]),
@@ -29,14 +31,35 @@ vi.mock('./services/roleRequestService', () => ({
   listRoleRequests: vi.fn().mockResolvedValue([]),
   reviewRoleRequest: vi.fn().mockResolvedValue(undefined),
   submitRoleRequest: vi.fn().mockResolvedValue(undefined),
+  updateRoleRequest: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock('./components/InstitutionManager', () => ({
-  default: () => null,
+  default: ({ authContext }) => (
+    <div data-testid="institution-manager">
+      {authContext.activeOrganizationId}
+    </div>
+  ),
 }))
 
 vi.mock('./components/OrganizationCreator', () => ({
   default: () => null,
+}))
+
+vi.mock('./components/RoleAssignmentManager', () => ({
+  default: () => null,
+}))
+
+vi.mock('./components/StudentRecordsManager', () => ({
+  default: () => null,
+}))
+
+vi.mock('./components/WorkspaceOverview', () => ({
+  default: () => <div data-testid="workspace-overview">Workspace analytics</div>,
+}))
+
+vi.mock('./components/LearningWorkspace', () => ({
+  default: () => <div data-testid="learning-workspace">Class learning</div>,
 }))
 
 function jsonResponse(data, status = 200) {
@@ -51,6 +74,7 @@ function testJwt(username, {
   roles = ['ROLE_USER'],
   organizations = [],
   activeOrganizationId = null,
+  mustChangePassword = false,
 } = {}) {
   const claims = JSON.stringify({
     sub: username,
@@ -58,6 +82,7 @@ function testJwt(username, {
     organizations,
     activeOrganizationId,
     orgId: activeOrganizationId,
+    mustChangePassword,
   })
   const base64 = btoa(String.fromCharCode(...new TextEncoder().encode(claims)))
   return `header.${base64.replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')}.signature`
@@ -78,6 +103,7 @@ function successfulRegistrationResponse() {
 }
 
 async function fillSignupForm(user, { password = 'good-password-123', confirmPassword = password } = {}) {
+  await user.selectOptions(screen.getByLabelText('Role'), 'STUDENT')
   await user.type(screen.getByLabelText('Full name'), 'Alex Morgan')
   await user.type(screen.getByLabelText('Choose a username'), 'alex.morgan')
   await user.type(screen.getByLabelText('School email'), 'alex@school.edu')
@@ -88,6 +114,7 @@ async function fillSignupForm(user, { password = 'good-password-123', confirmPas
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+  window.sessionStorage.clear()
 })
 
 describe('registration entry points', () => {
@@ -114,8 +141,45 @@ describe('registration entry points', () => {
       expect(within(dialog).getByLabelText('Choose a username')).toBeTruthy()
       expect(within(dialog).getByLabelText('School email')).toBeTruthy()
       expect(within(dialog).getByLabelText('Confirm password')).toBeTruthy()
+      expect(within(dialog).getByLabelText('Role').options).toHaveLength(4)
+      expect(Array.from(within(dialog).getByLabelText('Role').options).slice(1).map((option) => option.textContent))
+        .toEqual(['Student', 'Teacher', 'Guardian'])
       await user.click(within(dialog).getByRole('button', { name: 'Close dialog' }))
     }
+  })
+
+  describe('temporary password reset', () => {
+    it('requires a new password before showing the workspace', async () => {
+      const user = userEvent.setup()
+      window.sessionStorage.setItem(
+        'classpilot.auth.token',
+        testJwt('imported.student', {
+          roles: ['ROLE_USER', 'ROLE_STUDENT'],
+          mustChangePassword: true,
+        }),
+      )
+      window.sessionStorage.setItem('classpilot.auth.username', 'imported.student')
+      const replacementToken = testJwt('imported.student', { roles: ['ROLE_USER', 'ROLE_STUDENT'] })
+      const fetchMock = vi.fn().mockResolvedValue(jsonResponse({
+        success: true,
+        message: 'Password changed',
+        data: { token: replacementToken, username: 'imported.student' },
+      }))
+      vi.stubGlobal('fetch', fetchMock)
+      render(<App />)
+
+      expect(await screen.findByRole('dialog', { name: 'Set a new password' })).toBeTruthy()
+      expect(screen.queryByRole('heading', { name: 'Your ClassPilot account is ready' })).toBeNull()
+      await user.type(screen.getByLabelText('New password'), 'new-private-password')
+      await user.type(screen.getByLabelText('Confirm new password'), 'new-private-password')
+      await user.click(screen.getByRole('button', { name: 'Update password' }))
+
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1))
+      expect(fetchMock.mock.calls[0][0]).toContain('/api/v1/auth/password')
+      expect(await screen.findByRole('button', { name: 'Overview' })).toBeTruthy()
+      expect(screen.getByTestId('workspace-overview')).toBeTruthy()
+      expect(screen.queryByRole('dialog', { name: 'Set a new password' })).toBeNull()
+    })
   })
 
   it('opens registration from the login dialog account-creation link', async () => {
@@ -167,7 +231,7 @@ describe('registration entry points', () => {
     })
     expect(window.sessionStorage.getItem('classpilot.auth.token')).toBe(testJwt('alex.morgan'))
     expect(window.sessionStorage.getItem('classpilot.auth.username')).toBe('alex.morgan')
-    expect(screen.getAllByText(/Signed in as/)).toHaveLength(3)
+    expect(screen.getAllByText(/Signed in as/)).toHaveLength(2)
   })
 
   it('does not call the API when password confirmation does not match', async () => {
@@ -197,6 +261,7 @@ describe('registration entry points', () => {
 
     await user.click(screen.getByRole('button', { name: /get started for free/i }))
     const dialog = screen.getByRole('dialog')
+    await user.selectOptions(within(dialog).getByLabelText('Role'), 'STUDENT')
     await user.type(within(dialog).getByLabelText('Full name'), ' ')
     await user.type(within(dialog).getByLabelText('Choose a username'), 'bad user!')
     await user.type(within(dialog).getByLabelText('School email'), 'not-an-email')
@@ -288,6 +353,34 @@ describe('registration entry points', () => {
 })
 
 describe('login entry point', () => {
+  it('routes teachers to assigned classes instead of the institution-wide student manager', async () => {
+    const organizations = [{
+      organizationId: 'org-1',
+      name: 'North Academy',
+      roles: ['ROLE_TEACHER'],
+      institutions: [{
+        institutionId: 'institution-1',
+        name: 'North Campus',
+        roles: ['ROLE_TEACHER'],
+      }],
+    }]
+    window.sessionStorage.setItem('classpilot.auth.token', testJwt('teacher.one', {
+      roles: ['ROLE_USER', 'ROLE_TEACHER'],
+      organizations,
+      activeOrganizationId: 'org-1',
+    }))
+    window.sessionStorage.setItem('classpilot.auth.username', 'teacher.one')
+
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByTestId('workspace-overview')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'My classes' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Students' })).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'My classes' }))
+    expect(screen.getByTestId('learning-workspace')).toBeTruthy()
+  })
+
   it('opens the app sign-in dialog when an authenticated session expires', async () => {
     window.sessionStorage.setItem('classpilot.auth.token', testJwt('alex.morgan'))
     window.sessionStorage.setItem('classpilot.auth.username', 'alex.morgan')
@@ -321,15 +414,93 @@ describe('login entry point', () => {
 
     await user.click(screen.getAllByRole('button', { name: /^log in$/i })[0])
     const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByLabelText('Role')).toBeNull()
     await user.type(within(dialog).getByLabelText('Username'), 'alex.morgan')
     await user.type(within(dialog).getByLabelText('Password'), 'good-password-123')
     await user.click(within(dialog).getByRole('button', { name: /^sign in/i }))
 
-    expect(await screen.findAllByText('Platform administration')).not.toHaveLength(0)
-    expect(screen.getByText('Teacher workspace')).toBeTruthy()
-    expect(screen.getAllByText('Student workspace')).not.toHaveLength(0)
-    expect(screen.getAllByText('Family workspace')).not.toHaveLength(0)
-    expect(screen.getAllByText('People and roles')).not.toHaveLength(0)
+    expect(await screen.findByTestId('workspace-overview')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Role requests' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Students' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'My learning' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'People & roles' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Institutions' })).toBeTruthy()
+    expect(screen.getAllByText(/Role: Platform Admin/)).not.toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'My learning' }))
+    expect(screen.getByTestId('learning-workspace')).toBeTruthy()
+  })
+
+  it('shows the institution admin role and its scoped workspace after login', async () => {
+    const organizations = [{
+      organizationId: 'org-1',
+      name: 'North Academy',
+      roles: ['ROLE_INSTITUTION_ADMIN'],
+      institutions: [{
+        institutionId: 'institution-1',
+        name: 'North Campus',
+        roles: ['ROLE_INSTITUTION_ADMIN'],
+      }],
+    }]
+    const token = testJwt('sam.admin', {
+      roles: ['ROLE_USER', 'ROLE_INSTITUTION_ADMIN'],
+      organizations,
+      activeOrganizationId: 'org-1',
+    })
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ success: true, data: [] }))
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      success: true,
+      data: { token, username: 'sam.admin' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getAllByRole('button', { name: /^log in$/i })[0])
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Username'), 'sam.admin')
+    await user.type(within(dialog).getByLabelText('Password'), 'good-password-123')
+    await user.click(within(dialog).getByRole('button', { name: /^sign in/i }))
+
+    expect(await screen.findByTestId('workspace-overview')).toBeTruthy()
+    expect(screen.getAllByText(/Role: Institution Admin/)).not.toHaveLength(0)
+    await user.click(screen.getByRole('button', { name: 'Class learning' }))
+    expect(screen.getByTestId('learning-workspace')).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'Classes & divisions' }))
+    expect(screen.getByRole('tab', { name: /Classes/ })).toBeTruthy()
+  })
+
+  it('gives an organization admin institution management for their active organization', async () => {
+    const organizations = [{
+      organizationId: 'org-1',
+      name: 'North Academy',
+      roles: ['ROLE_ADMIN'],
+      institutions: [],
+    }]
+    const token = testJwt('org.admin', {
+      roles: ['ROLE_USER', 'ROLE_ADMIN'],
+      organizations,
+      activeOrganizationId: 'org-1',
+    })
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ success: true, data: [] }))
+    fetchMock.mockResolvedValueOnce(jsonResponse({
+      success: true,
+      data: { token, username: 'org.admin' },
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getAllByRole('button', { name: /^log in$/i })[0])
+    const dialog = screen.getByRole('dialog')
+    await user.type(within(dialog).getByLabelText('Username'), 'org.admin')
+    await user.type(within(dialog).getByLabelText('Password'), 'good-password-123')
+    await user.click(within(dialog).getByRole('button', { name: /^sign in/i }))
+
+    expect(await screen.findByRole('button', { name: 'Institutions' })).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'People & roles' })).toBeTruthy()
+    expect(screen.queryByTestId('institution-manager')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'Institutions' }))
+    expect(screen.getByTestId('institution-manager').textContent).toBe('org-1')
   })
 
   it('switches organization using a new backend-issued scoped token', async () => {
@@ -365,7 +536,8 @@ describe('login entry point', () => {
     expect(await screen.findByText('Choose your organization')).toBeTruthy()
     await user.click(screen.getByRole('button', { name: /South Academy/ }))
 
-    expect(await screen.findAllByText('Student workspace')).not.toHaveLength(0)
+    expect(await screen.findByTestId('workspace-overview')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Role requests' })).toBeTruthy()
     expect(window.sessionStorage.getItem('classpilot.auth.token')).toBe(scopedToken)
     expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/auth/organization-context')
     expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({ organizationId: 'org-2' })
@@ -457,6 +629,15 @@ describe('login entry point', () => {
     }))
     expect(window.sessionStorage.getItem('classpilot.auth.token')).toBe(token)
     expect(window.sessionStorage.getItem('classpilot.auth.username')).toBe('alex.morgan')
+  })
+
+  it('keeps role selection exclusive to registration', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+
+    await user.click(screen.getAllByRole('button', { name: /^log in$/i })[0])
+    const dialog = screen.getByRole('dialog')
+    expect(within(dialog).queryByLabelText('Role')).toBeNull()
   })
 
   it('shows invalid login errors without creating an authenticated session', async () => {

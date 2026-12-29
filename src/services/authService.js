@@ -36,6 +36,7 @@ export function getAuthContext() {
       : typeof claims.orgId === 'string'
         ? claims.orgId
         : null,
+    mustChangePassword: claims.mustChangePassword === true,
   }
 }
 
@@ -66,6 +67,15 @@ export async function signIn(username, password) {
   })
   storeTokenResponse(response, username)
   return response
+}
+
+export async function changeTemporaryPassword(newPassword) {
+  const response = await apiRequest('/api/v1/auth/password', {
+    method: 'POST',
+    body: JSON.stringify({ newPassword }),
+  })
+  storeTokenResponse(response)
+  return getAuthContext()
 }
 
 export async function signInWithFirebaseToken(idToken) {
