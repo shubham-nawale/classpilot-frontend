@@ -2,7 +2,9 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import StudentRecordsManager from './StudentRecordsManager'
-import { listClassSections, listInstitutionClasses, listOrganizationInstitutions } from '../services/roleRequestService'
+import { listClassSections, listInstitutionClasses } from '../services/roleRequestService'
+import { listInstitutions } from '../services/institutionService'
+import { listOrganizations } from '../services/organizationService'
 import {
   importStudents,
   listInstitutionStudentRoster,
@@ -16,9 +18,14 @@ vi.mock('../services/roleRequestService', () => ({
   listInstitutionClasses: vi.fn().mockResolvedValue([
     { id: 'class-1', name: 'Grade 8', code: 'G8' },
   ]),
-  listOrganizationInstitutions: vi.fn().mockResolvedValue([
-    { id: 'institution-1', name: 'North Campus', code: 'NORTH' },
-  ]),
+}))
+
+vi.mock('../services/institutionService', () => ({
+  listInstitutions: vi.fn(),
+}))
+
+vi.mock('../services/organizationService', () => ({
+  listOrganizations: vi.fn(),
 }))
 
 vi.mock('../services/studentService', () => ({
@@ -49,7 +56,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   listClassSections.mockResolvedValue([])
   listInstitutionClasses.mockResolvedValue([{ id: 'class-1', name: 'Grade 8', code: 'G8' }])
-  listOrganizationInstitutions.mockResolvedValue([{ id: 'institution-1', name: 'North Campus', code: 'NORTH' }])
+  listInstitutions.mockResolvedValue([])
+  listOrganizations.mockResolvedValue([])
   listInstitutionStudents.mockResolvedValue([])
   listInstitutionStudentRoster.mockResolvedValue([])
   previewStudentImport.mockResolvedValue({
@@ -157,6 +165,79 @@ describe('student records manager', () => {
     expect(screen.queryByText('Edit student and guardian details')).toBeNull()
     expect(listInstitutionStudentRoster).toHaveBeenCalledWith('institution-1')
     expect(listInstitutionStudents).not.toHaveBeenCalled()
+  })
+
+  it('lets platform administrators search organizations and institutions before opening a roster', async () => {
+    listOrganizations.mockResolvedValue([
+      { id: 'org-1', name: 'North Organization' },
+      { id: 'org-2', name: 'South Organization' },
+    ])
+    listInstitutions.mockImplementation(async (organizationId) => (
+      organizationId === 'org-2'
+        ? [{ id: 'institution-2', name: 'South School', code: 'SOUTH' }]
+        : [{ id: 'institution-1', name: 'North School', code: 'NORTH' }]
+    ))
+    listInstitutionStudentRoster.mockResolvedValue([{
+      studentId: 'student-2',
+      name: 'South Student',
+      classPlacements: [],
+    }])
+    const onOrganizationChange = vi.fn().mockResolvedValue(true)
+    const user = userEvent.setup()
+    render(
+      <StudentRecordsManager
+        authContext={{
+          roles: ['ROLE_USER', 'ROLE_SUPER_ADMIN', 'ROLE_ADMIN'],
+          activeOrganizationId: null,
+          organizations: [],
+        }}
+        onOrganizationChange={onOrganizationChange}
+      />,
+    )
+
+    await user.type(screen.getByLabelText('Search organizations'), 'South')
+    await user.selectOptions(screen.getByLabelText('Organization'), 'org-2')
+
+    expect(await screen.findByText('South Student')).toBeTruthy()
+    expect(onOrganizationChange).toHaveBeenCalledWith('org-2')
+    expect(listInstitutions).toHaveBeenCalledWith('org-2')
+    expect(listInstitutionStudentRoster).toHaveBeenCalledWith('institution-2')
+  })
+
+  it('lets other roles switch only among organizations and institutions in their memberships', async () => {
+    const onOrganizationChange = vi.fn().mockResolvedValue(true)
+    const user = userEvent.setup()
+    render(
+      <StudentRecordsManager
+        authContext={{
+          roles: ['ROLE_USER', 'ROLE_TEACHER'],
+          activeOrganizationId: 'org-1',
+          organizations: [
+            {
+              organizationId: 'org-1',
+              name: 'North Organization',
+              institutions: [{ institutionId: 'institution-1', name: 'North School', roles: ['ROLE_TEACHER'] }],
+            },
+            {
+              organizationId: 'org-2',
+              name: 'South Organization',
+              institutions: [{ institutionId: 'institution-2', name: 'South School', roles: ['ROLE_TEACHER'] }],
+            },
+          ],
+        }}
+        onOrganizationChange={onOrganizationChange}
+      />,
+    )
+
+    await user.selectOptions(screen.getByLabelText('Organization'), 'org-2')
+
+    await waitFor(() => expect(listInstitutionStudentRoster).toHaveBeenCalledWith('institution-2'))
+    expect(onOrganizationChange).toHaveBeenCalledWith('org-2')
+    expect(Array.from(screen.getByLabelText('Institution').options).map((option) => option.value))
+      .toContain('institution-2')
+    expect(Array.from(screen.getByLabelText('Institution').options).map((option) => option.value))
+      .not.toContain('institution-1')
+    expect(listInstitutions).not.toHaveBeenCalled()
   })
 
   it('includes existing student memberships that do not yet have a profile', async () => {

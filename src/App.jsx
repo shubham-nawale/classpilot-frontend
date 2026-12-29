@@ -607,7 +607,7 @@ function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrga
     (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN'].includes(role),
   )
   const canManageStudents = authContext.roles.some(
-    (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN'].includes(role),
+    (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN', 'ROLE_TEACHER'].includes(role),
   )
   const canViewLearning = authContext.roles.some(
     (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN', 'ROLE_TEACHER', 'ROLE_STUDENT'].includes(role),
@@ -720,7 +720,14 @@ function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrga
             <RoleRequestCenter authContext={authContext} initialTab="classes" />
           )}
           {selectedPage.id === 'learning' && canViewLearning && <LearningWorkspace authContext={authContext} />}
-          {selectedPage.id === 'students' && <StudentRecordsManager authContext={authContext} />}
+          {selectedPage.id === 'students' && (
+            <StudentRecordsManager
+              key={authContext.activeOrganizationId || 'unscoped'}
+              authContext={authContext}
+              isSwitchingOrganization={isSwitchingOrganization}
+              onOrganizationChange={onOrganizationChange}
+            />
+          )}
           {selectedPage.id === 'people' && canManageRoles && <RoleAssignmentManager authContext={authContext} />}
           {selectedPage.id === 'institutions' && canManageOrganization && (
             <>
@@ -785,13 +792,15 @@ function App() {
   }
 
   async function handleOrganizationChange(organizationId) {
-    if (!organizationId || organizationId === authContext?.activeOrganizationId) return
+    if (!organizationId || organizationId === authContext?.activeOrganizationId) return true
     setIsSwitchingOrganization(true)
     setOrganizationSwitchError('')
     try {
       setAuthContext(await selectOrganizationContext(organizationId))
+      return true
     } catch (error) {
       setOrganizationSwitchError(error instanceof Error ? error.message : 'Unable to switch organization.')
+      return false
     } finally {
       setIsSwitchingOrganization(false)
     }

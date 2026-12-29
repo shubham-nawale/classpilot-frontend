@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { listClassSections, listInstitutionClasses, listOrganizationInstitutions } from '../services/roleRequestService'
+import { listClassSections, listInstitutionClasses } from '../services/roleRequestService'
+import { listInstitutions } from '../services/institutionService'
+import { listOrganizations } from '../services/organizationService'
 import {
   downloadStudentImportTemplate,
   importStudents,
@@ -183,15 +185,34 @@ function downloadCsv(filename, rows) {
   window.setTimeout(() => URL.revokeObjectURL(url), 0)
 }
 
-export default function StudentRecordsManager({ authContext }) {
+export default function StudentRecordsManager({
+  authContext,
+  onOrganizationChange,
+  isSwitchingOrganization = false,
+}) {
   const roles = authContext.roles || []
   const canManageProfiles = roleAllowed(roles, 'ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN')
   const isTeacher = roles.includes('ROLE_TEACHER')
   const canViewRoster = canManageProfiles || isTeacher
   const canLoadOrganizationInstitutions = roleAllowed(roles, 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN')
+  const isPlatformAdmin = roles.includes('ROLE_SUPER_ADMIN')
   const canImport = canManageProfiles || roles.includes('ROLE_TEACHER')
-  const organizations = authContext.organizations || emptyList
-  const [institutions, setInstitutions] = useState([])
+  const memberOrganizations = authContext.organizations || emptyList
+  const [platformOrganizations, setPlatformOrganizations] = useState([])
+  const organizations = useMemo(() => (
+    isPlatformAdmin
+      ? platformOrganizations
+      : memberOrganizations.map((organization) => ({
+        ...organization,
+        id: organization.organizationId || organization.id,
+      }))
+  ), [isPlatformAdmin, memberOrganizations, platformOrganizations])
+  const [organizationId, setOrganizationId] = useState(
+    authContext.activeOrganizationId || memberOrganizations[0]?.organizationId || '',
+  )
+  const [organizationSearch, setOrganizationSearch] = useState('')
+  const [institutionSearch, setInstitutionSearch] = useState('')
+  const [remoteInstitutions, setRemoteInstitutions] = useState([])
   const [institutionId, setInstitutionId] = useState('')
   const [classes, setClasses] = useState([])
   const [students, setStudents] = useState([])
@@ -202,31 +223,61 @@ export default function StudentRecordsManager({ authContext }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const initialInstitutions = useMemo(() => (authContext.organizations || emptyList).flatMap((organization) => (
-    (organization.institutions || []).map((institution) => ({
-      id: institution.institutionId || institution.id,
-      name: institution.name,
-      roles: institution.roles || [],
-    }))
-  )).filter((institution) => institution.id), [authContext.organizations])
-  const institutionOptions = canLoadOrganizationInstitutions ? institutions : initialInstitutions
+  const filteredOrganizations = organizations.filter((organization) => (
+    (organization.name || '').toLowerCase().includes(organizationSearch.trim().toLowerCase())
+  ))
+  const activeOrganization = memberOrganizations.find(
+    (organization) => organization.organizationId === organizationId,
+  )
+  const membershipInstitutions = useMemo(() => (
+    (activeOrganization?.institutions || [])
+      .map((institution) => ({
+        ...institution,
+        id: institution.institutionId || institution.id,
+      }))
+      .filter((institution) => institution.id)
+  ), [activeOrganization])
+  const institutionOptions = canLoadOrganizationInstitutions
+    ? remoteInstitutions
+    : membershipInstitutions
+  const filteredInstitutions = institutionOptions.filter((institution) => (
+    `${institution.name || ''} ${institution.code || ''}`
+      .toLowerCase()
+      .includes(institutionSearch.trim().toLowerCase())
+  ))
   const selectedInstitutionId = institutionOptions.some((institution) => institution.id === institutionId)
     ? institutionId
     : institutionOptions[0]?.id || ''
 
   useEffect(() => {
     let active = true
-    const organizationId = authContext.activeOrganizationId || organizations[0]?.organizationId
-    if (canLoadOrganizationInstitutions && organizationId) {
-      listOrganizationInstitutions(organizationId)
-        .then((items) => {
-          if (!active) return
-          setInstitutions(items.map((item) => ({ ...item, roles: [] })))
-        })
-        .catch((loadError) => { if (active) setError(loadError.message) })
-    }
+    if (!isPlatformAdmin) return undefined
+    listOrganizations()
+      .then((items) => {
+        if (!active) return
+        setPlatformOrganizations(items.map((organization) => ({
+          ...organization,
+          id: organization.id || organization.organizationId,
+        })))
+      })
+      .catch((loadError) => { if (active) setError(loadError.message) })
     return () => { active = false }
-  }, [authContext.activeOrganizationId, canLoadOrganizationInstitutions, organizations])
+  }, [isPlatformAdmin])
+
+  useEffect(() => {
+    let active = true
+    if (!organizationId || !canLoadOrganizationInstitutions) return undefined
+    listInstitutions(organizationId)
+      .then((items) => {
+        if (active) setRemoteInstitutions(items)
+      })
+      .catch((loadError) => {
+        if (!active) return
+        setRemoteInstitutions([])
+        setError(loadError.message)
+      })
+    return () => { active = false }
+  }, [canLoadOrganizationInstitutions, organizationId])
 
   useEffect(() => {
     let active = true
@@ -316,6 +367,23 @@ export default function StudentRecordsManager({ authContext }) {
     }
   }
 
+  async function handleOrganizationSelection(event) {
+    const nextOrganizationId = event.target.value
+    const previousOrganizationId = authContext.activeOrganizationId || organizationId
+    setOrganizationId(nextOrganizationId)
+    setRemoteInstitutions([])
+    setInstitutionId('')
+    setInstitutionSearch('')
+    setStudents([])
+    setClasses([])
+    setPreview(null)
+    setImportResult(null)
+    setError('')
+    if (!nextOrganizationId || nextOrganizationId === previousOrganizationId || !onOrganizationChange) return
+    const switched = await onOrganizationChange(nextOrganizationId)
+    if (switched === false) setOrganizationId(previousOrganizationId)
+  }
+
   const previewRows = preview?.rows || preview?.rowResults || preview?.results || []
   const validCount = preview?.validRows ?? preview?.validCount
     ?? (Array.isArray(previewRows) ? previewRows.filter((row) => row.valid === true).length : null)
@@ -333,12 +401,33 @@ export default function StudentRecordsManager({ authContext }) {
         <div><p className="eyebrow">STUDENT RECORDS</p><h2 id="student-records-title">Roster &amp; enrollment</h2>
           <p>Manage placement and student records or validate a spreadsheet before creating accounts.</p></div>
       </div>
-      <label className="student-institution-select">Institution
-        <select onChange={(event) => { setInstitutionId(event.target.value); setPreview(null); setImportResult(null) }} value={selectedInstitutionId}>
+      <div className="student-record-filters">
+        <label>Search organizations
+          <input onChange={(event) => setOrganizationSearch(event.target.value)} placeholder="Search by organization name"
+            type="search" value={organizationSearch} />
+        </label>
+        <label>Organization
+          <select disabled={isSwitchingOrganization || organizations.length === 0}
+            onChange={handleOrganizationSelection} value={organizationId}>
+            <option value="">Choose an organization</option>
+            {filteredOrganizations.map((organization) => (
+              <option key={organization.id || organization.organizationId}
+                value={organization.id || organization.organizationId}>{organization.name}</option>
+            ))}
+          </select>
+        </label>
+        <label>Search institutions
+          <input disabled={!organizationId} onChange={(event) => setInstitutionSearch(event.target.value)}
+            placeholder="Search by institution name or code" type="search" value={institutionSearch} />
+        </label>
+        <label>Institution
+        <select disabled={!organizationId || isSwitchingOrganization}
+          onChange={(event) => { setInstitutionId(event.target.value); setPreview(null); setImportResult(null) }} value={selectedInstitutionId}>
           <option value="">Choose an institution</option>
-          {institutionOptions.map((institution) => <option key={institution.id} value={institution.id}>{institution.name}</option>)}
+          {filteredInstitutions.map((institution) => <option key={institution.id} value={institution.id}>{institution.name}</option>)}
         </select>
-      </label>
+        </label>
+      </div>
       {error && <p className="form-notice notice-error" role="alert">{error}</p>}
       {notice && <p className="form-notice notice-success" role="status">{notice}</p>}
       {canImport && selectedInstitutionId && (

@@ -3092,19 +3092,30 @@
   box-shadow: 0 9px 28px rgba(49, 73, 58, 0.045);
 }
 
-.student-institution-select,
+.student-record-filters,
 .student-import-form,
 .student-profile-editor {
   display: grid;
   gap: 12px;
 }
 
-.student-institution-select {
-  max-width: 440px;
+.student-record-filters {
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
   margin: 18px 0;
 }
 
-.student-institution-select select,
+.student-record-filters > label,
+.student-import-form > label,
+.student-profile-editor > label {
+  display: grid;
+  gap: 6px;
+  color: #536258;
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.student-record-filters input,
+.student-record-filters select,
 .student-import-form input,
 .student-profile-editor input,
 .student-profile-editor select {
