@@ -64,7 +64,9 @@ describe('role assignment manager', () => {
     const user = userEvent.setup()
     render(<RoleAssignmentManager authContext={authContext()} />)
 
-    expect(await screen.findByText('@teacher.one · North Campus · TEACHER')).toBeTruthy()
+    expect(await screen.findByText('@teacher.one')).toBeTruthy()
+    expect(screen.getByRole('table', { name: 'Role assignments' }).textContent).toContain('North Campus')
+    expect(screen.getByRole('table', { name: 'Role assignments' }).textContent).toContain('TEACHER')
     expect(listOrganizationRoleAssignments).toHaveBeenCalledWith('org-1')
     await user.selectOptions(screen.getByLabelText('Role for teacher.one'), 'STUDENT')
     await user.click(screen.getByRole('button', { name: 'Save role' }))
@@ -86,7 +88,7 @@ describe('role assignment manager', () => {
   it('limits an institution admin to assigned institutions and non-admin roles', async () => {
     render(<RoleAssignmentManager authContext={authContext(['ROLE_USER', 'ROLE_INSTITUTION_ADMIN'])} />)
 
-    expect(await screen.findByText('@teacher.one · North Campus · TEACHER')).toBeTruthy()
+    expect(await screen.findByText('@teacher.one')).toBeTruthy()
     expect(listInstitutionRoleAssignments).toHaveBeenCalledWith('institution-1')
     expect(listOrganizationRoleAssignments).not.toHaveBeenCalled()
     expect(screen.queryByRole('option', { name: 'INSTITUTION ADMIN' })).toBeNull()

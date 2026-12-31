@@ -128,6 +128,38 @@ export default function InstitutionManager({ authContext, initialOrganizationId 
         </button>
       </header>
 
+      {!isSuperAdmin && organizations.length > 0 && (
+        <div className="institution-manager-body">
+          <div className="institution-list-heading">
+            <h3>Organizations in your access scope</h3>
+            <span>{organizations.length} shown</span>
+          </div>
+          <div className="admin-table-scroll">
+            <table className="admin-data-table">
+              <caption className="sr-only">Organizations in your access scope</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Organization</th>
+                  <th scope="col">Organization ID</th>
+                  <th scope="col">Your roles</th>
+                </tr>
+              </thead>
+              <tbody>
+                {organizations.map((organization) => (
+                  <tr key={organization.organizationId || organization.id}>
+                    <th scope="row">{organization.name || 'Organization'}</th>
+                    <td>{organization.organizationId || organization.id}</td>
+                    <td>{(organization.roles || [])
+                      .map((role) => role.replace(/^ROLE_/, '').replaceAll('_', ' '))
+                      .join(', ') || '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <div className="institution-manager-body">
         <div className="institution-org-picker">
           <label htmlFor="institution-organization-id">
@@ -232,56 +264,78 @@ export default function InstitutionManager({ authContext, initialOrganizationId 
         ) : institutions.length === 0 ? (
           <p className="institution-empty">No institutions yet. Add the first institution above.</p>
         ) : (
-          <div className="institution-list">
-            {institutions.map((institution) => (
-              <article className="institution-list-item" key={institution.id}>
-                {editingInstitutionId === institution.id ? (
-                  <form onSubmit={(event) => handleRename(event, institution.id)}>
-                    <label>
-                      Institution name
-                      <input
-                        autoFocus
-                        maxLength={150}
-                        minLength={2}
-                        onChange={(event) => setEditedName(event.target.value)}
-                        required
-                        value={editedName}
-                      />
-                    </label>
-                    <button className="request-button request-button-primary" disabled={saving} type="submit">
-                      Save name
-                    </button>
-                    <button
-                      className="request-button request-button-secondary"
-                      onClick={() => setEditingInstitutionId('')}
-                      type="button"
-                    >
-                      Cancel
-                    </button>
-                  </form>
-                ) : (
-                  <>
-                    <div className="institution-list-name">
-                      <strong>{institution.name}</strong>
-                      <span>{institution.code} · {institution.institutionType}</span>
-                    </div>
-                    <span className={`institution-status institution-status-${(institution.status || 'ACTIVE').toLowerCase()}`}>
-                      {institution.status || 'ACTIVE'}
-                    </span>
-                    <button
-                      className="request-button request-button-secondary"
-                      onClick={() => {
-                        setEditedName(institution.name)
-                        setEditingInstitutionId(institution.id)
-                      }}
-                      type="button"
-                    >
-                      Rename
-                    </button>
-                  </>
-                )}
-              </article>
-            ))}
+          <div className="admin-table-scroll">
+            <table className="admin-data-table">
+              <caption className="sr-only">Organization institutions</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Institution</th>
+                  <th scope="col">Code</th>
+                  <th scope="col">Type</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {institutions.map((institution) => (
+                  <tr key={institution.id}>
+                    {editingInstitutionId === institution.id ? (
+                      <>
+                        <td colSpan="4">
+                          <form className="admin-table-edit-form" onSubmit={(event) => handleRename(event, institution.id)}>
+                            <label>
+                              Institution name
+                              <input
+                                autoFocus
+                                maxLength={150}
+                                minLength={2}
+                                onChange={(event) => setEditedName(event.target.value)}
+                                required
+                                value={editedName}
+                              />
+                            </label>
+                            <button className="request-button request-button-primary" disabled={saving} type="submit">
+                              Save name
+                            </button>
+                            <button
+                              className="request-button request-button-secondary"
+                              onClick={() => setEditingInstitutionId('')}
+                              type="button"
+                            >
+                              Cancel
+                            </button>
+                          </form>
+                        </td>
+                        <td />
+                      </>
+                    ) : (
+                      <>
+                        <th scope="row">{institution.name}</th>
+                        <td>{institution.code || '—'}</td>
+                        <td>{institution.institutionType || '—'}</td>
+                        <td>
+                          <span className={`institution-status institution-status-${(institution.status || 'ACTIVE').toLowerCase()}`}>
+                            {institution.status || 'ACTIVE'}
+                          </span>
+                        </td>
+                        <td>
+                          <button
+                            className="request-button request-button-secondary"
+                            onClick={() => {
+                              setEditedName(institution.name)
+                              setEditingInstitutionId(institution.id)
+                            }}
+                            type="button"
+                          >
+                            Rename
+                          </button>
+                        </td>
+                      </>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

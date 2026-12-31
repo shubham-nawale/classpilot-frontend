@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   getAuthContext,
   changeTemporaryPassword,
@@ -24,6 +24,10 @@ import OrganizationCreator from './components/OrganizationCreator'
 import StudentRecordsManager from './components/StudentRecordsManager'
 import WorkspaceOverview from './components/WorkspaceOverview'
 import LearningWorkspace from './components/LearningWorkspace'
+import {
+  listReviewInbox,
+  listRoleRequests,
+} from './services/roleRequestService'
 import './App.css'
 
 const currentYear = new Date().getFullYear()
@@ -599,6 +603,14 @@ function userRoleLabels(roles) {
 function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrganization, notice }) {
   const [createdOrganizationId, setCreatedOrganizationId] = useState('')
   const [activePage, setActivePage] = useState('overview')
+  const [reviewCount, setReviewCount] = useState(0)
+  const [unreadRequestCount, setUnreadRequestCount] = useState(0)
+  const [notificationUnreadCount, setNotificationUnreadCount] = useState(0)
+  const [notificationOpen, setNotificationOpen] = useState(false)
+  const [notifications, setNotifications] = useState([])
+  const activityInitialized = useRef(false)
+  const previousInboxIds = useRef(new Set())
+  const previousOwnStatuses = useRef(new Map())
   const isSuperAdmin = authContext.roles.includes('ROLE_SUPER_ADMIN')
   const canManageOrganization = authContext.roles.some(
     (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN'].includes(role),
@@ -607,7 +619,7 @@ function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrga
     (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN'].includes(role),
   )
   const canManageStudents = authContext.roles.some(
-    (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN', 'ROLE_TEACHER'].includes(role),
+    (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN'].includes(role),
   )
   const canViewLearning = authContext.roles.some(
     (role) => ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN', 'ROLE_TEACHER', 'ROLE_STUDENT'].includes(role),
@@ -617,8 +629,12 @@ function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrga
     && authContext.organizations.length > 0
     && !authContext.roles.includes('ROLE_SUPER_ADMIN')
   const pages = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'requests', label: 'Role requests' },
+    { id: 'overview', label: 'Overview', badge: 0 },
+    {
+      id: 'requests',
+      label: 'Role requests',
+      badge: unreadRequestCount || reviewCount,
+    },
     ...(canManageRoles ? [
       { id: 'classes', label: 'Classes & divisions' },
       { id: 'people', label: 'People & roles' },
@@ -638,6 +654,98 @@ function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrga
   ]
   const selectedPage = pages.find((page) => page.id === activePage) || pages[0]
 
+  useEffect(() => {
+    let active = true
+    const canReview = authContext.roles.some((role) =>
+      ['ROLE_SUPER_ADMIN', 'ROLE_ADMIN', 'ROLE_INSTITUTION_ADMIN', 'ROLE_TEACHER'].includes(role),
+    )
+
+    async function refreshActivity() {
+      try {
+        const [ownRequests, reviewRequests] = await Promise.all([
+          listRoleRequests(),
+          canReview ? listReviewInbox() : Promise.resolve([]),
+        ])
+        if (!active) return
+
+        const nextInboxIds = new Set(reviewRequests.map((request) => request.id))
+        const nextOwnStatuses = new Map(
+          ownRequests.map((request) => [request.id, request.status]),
+        )
+
+        if (!activityInitialized.current) {
+          previousInboxIds.current = nextInboxIds
+          previousOwnStatuses.current = nextOwnStatuses
+          activityInitialized.current = true
+          if (reviewRequests.length > 0) {
+            const initialItems = [{
+              id: `inbox-current-${reviewRequests.map((request) => request.id).join('-')}`,
+              title: reviewRequests.length === 1 ? 'New role request' : `${reviewRequests.length} new role requests`,
+              text: 'There are requests waiting in your review inbox.',
+              page: 'requests',
+            }]
+            setNotifications(initialItems)
+            setNotificationUnreadCount(initialItems.length)
+            setUnreadRequestCount(reviewRequests.length)
+          }
+        } else {
+          const newInbox = reviewRequests.filter(
+            (request) => !previousInboxIds.current.has(request.id),
+          )
+          const changedOwnRequests = ownRequests.filter((request) => {
+            const previousStatus = previousOwnStatuses.current.get(request.id)
+            return previousStatus && previousStatus !== request.status
+          })
+          const activityItems = []
+
+          if (newInbox.length > 0) {
+            activityItems.push({
+              id: `inbox-${newInbox.map((request) => request.id).join('-')}-${Date.now()}`,
+              title: newInbox.length === 1 ? 'New role request' : `${newInbox.length} new role requests`,
+              text: newInbox.length === 1
+                ? `${newInbox[0].requesterName || newInbox[0].requesterUsername} submitted a request.`
+                : 'There are requests waiting in your review inbox.',
+              page: 'requests',
+            })
+          }
+          changedOwnRequests.forEach((request) => {
+            const statusLabel = request.status.toLowerCase().replaceAll('_', ' ')
+            activityItems.push({
+              id: `mine-${request.id}-${request.status}-${request.updatedAt || Date.now()}`,
+              title: `Request ${statusLabel}`,
+              text: `${request.requestedRole?.replaceAll('_', ' ').toLowerCase() || 'Role'} request for ${request.organizationName || 'your organization'} was updated.`,
+              page: 'requests',
+            })
+          })
+
+          if (activityItems.length > 0) {
+            setNotifications((current) => [...activityItems, ...current].slice(0, 12))
+            setNotificationUnreadCount((count) => count + activityItems.length)
+            setUnreadRequestCount((count) => count + activityItems.length)
+          }
+          previousInboxIds.current = nextInboxIds
+          previousOwnStatuses.current = nextOwnStatuses
+        }
+        setReviewCount(reviewRequests.length)
+      } catch {
+        // Activity polling is supplementary; the dashboard remains usable if it fails.
+      }
+    }
+
+    refreshActivity()
+    const intervalId = window.setInterval(refreshActivity, 30_000)
+    return () => {
+      active = false
+      window.clearInterval(intervalId)
+    }
+  }, [authContext.activeOrganizationId, authContext.roles])
+
+  async function openStudentDashboard(organizationId) {
+    if (await onOrganizationChange(organizationId, true)) {
+      setActivePage('learning')
+    }
+  }
+
   return (
     <section className="role-dashboard">
       <div className="workspace-sidebar">
@@ -649,10 +757,18 @@ function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrga
               aria-current={selectedPage.id === page.id ? 'page' : undefined}
               className={selectedPage.id === page.id ? 'workspace-nav-active' : ''}
               key={page.id}
-              onClick={() => setActivePage(page.id)}
+              onClick={() => {
+                setActivePage(page.id)
+                if (page.id === 'requests') setUnreadRequestCount(0)
+              }}
               type="button"
             >
-              {page.label}
+              <span>{page.label}</span>
+              {page.badge > 0 && (
+                <span className="workspace-nav-badge" aria-label={`${page.badge} unread`}>
+                  {page.badge > 99 ? '99+' : page.badge}
+                </span>
+              )}
             </button>
           ))}
         </nav>
@@ -665,24 +781,80 @@ function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrga
       <div className="workspace-main" id="workspace-home">
         <div className="workspace-topbar">
           <span>ClassPilot <span aria-hidden="true">/</span> {selectedPage.label}</span>
-          {authContext.organizations.length > 0 && (
-            <label className="organization-picker">
-              <span>Organization</span>
-              <select
-                aria-label="Select organization"
-                disabled={isSwitchingOrganization}
-                onChange={(event) => onOrganizationChange(event.target.value)}
-                value={authContext.activeOrganizationId || ''}
+          <div className="workspace-topbar-actions">
+            <div className="notification-center">
+              <button
+                aria-expanded={notificationOpen}
+                aria-label={`Notifications${notificationUnreadCount > 0 ? `, ${notificationUnreadCount} unread` : ''}`}
+                className="notification-bell"
+                onClick={() => {
+                  setNotificationOpen((open) => !open)
+                  setNotificationUnreadCount(0)
+                }}
+                type="button"
               >
-                {!authContext.activeOrganizationId && <option value="">Choose an organization</option>}
-                {authContext.organizations.map((organization) => (
-                  <option key={organization.organizationId} value={organization.organizationId}>
-                    {organization.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+                <span aria-hidden="true">🔔</span>
+                {notificationUnreadCount > 0 && (
+                  <span className="notification-bell-badge">
+                    {notificationUnreadCount > 99 ? '99+' : notificationUnreadCount}
+                  </span>
+                )}
+              </button>
+              {notificationOpen && (
+                <div className="notification-popover" role="dialog" aria-label="Notifications">
+                  <header>
+                    <strong>Notifications</strong>
+                    {notifications.length > 0 && (
+                      <button
+                        onClick={() => setNotifications([])}
+                        type="button"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </header>
+                  {notifications.length > 0 ? (
+                    <div className="notification-list">
+                      {notifications.map((item) => (
+                        <button
+                          key={item.id}
+                          onClick={() => {
+                            setActivePage(item.page)
+                            setNotificationOpen(false)
+                            setUnreadRequestCount(0)
+                          }}
+                          type="button"
+                        >
+                          <strong>{item.title}</strong>
+                          <span>{item.text}</span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="notification-empty">You’re all caught up.</p>
+                  )}
+                </div>
+              )}
+            </div>
+            {authContext.organizations.length > 0 && (
+              <label className="organization-picker">
+                <span>Organization</span>
+                <select
+                  aria-label="Select organization"
+                  disabled={isSwitchingOrganization}
+                  onChange={(event) => onOrganizationChange(event.target.value)}
+                  value={authContext.activeOrganizationId || ''}
+                >
+                  {!authContext.activeOrganizationId && <option value="">Choose an organization</option>}
+                  {authContext.organizations.map((organization) => (
+                    <option key={organization.organizationId} value={organization.organizationId}>
+                      {organization.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
         </div>
 
         <div className="workspace-content">
@@ -715,7 +887,12 @@ function RoleBasedDashboard({ authContext, onOrganizationChange, isSwitchingOrga
               <WorkspaceOverview authContext={authContext} onNavigate={setActivePage} />
             </>
           )}
-          {selectedPage.id === 'requests' && <RoleRequestCenter authContext={authContext} />}
+          {selectedPage.id === 'requests' && (
+            <RoleRequestCenter
+              authContext={authContext}
+              onOpenStudentDashboard={openStudentDashboard}
+            />
+          )}
           {selectedPage.id === 'classes' && canManageRoles && (
             <RoleRequestCenter authContext={authContext} initialTab="classes" />
           )}
@@ -791,8 +968,8 @@ function App() {
     setMenuOpen(false)
   }
 
-  async function handleOrganizationChange(organizationId) {
-    if (!organizationId || organizationId === authContext?.activeOrganizationId) return true
+  async function handleOrganizationChange(organizationId, forceRefresh = false) {
+    if (!organizationId || (!forceRefresh && organizationId === authContext?.activeOrganizationId)) return true
     setIsSwitchingOrganization(true)
     setOrganizationSwitchError('')
     try {
@@ -872,7 +1049,6 @@ function App() {
       <main className={authContext ? 'authenticated-main' : ''}>
         {authContext && !authContext.mustChangePassword && (
           <RoleBasedDashboard
-            key={authContext.activeOrganizationId || 'unscoped'}
             authContext={authContext}
             isSwitchingOrganization={isSwitchingOrganization}
             notice={organizationSwitchError}

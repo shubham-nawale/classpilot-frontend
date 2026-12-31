@@ -7,6 +7,7 @@ import {
   assignTeacher,
   createClass,
   createClassSection,
+  listActiveOrganizations,
   listClassSections,
   listInstitutionClasses,
   listOrganizationAdminRequests,
@@ -23,6 +24,7 @@ vi.mock('../services/roleRequestService', () => ({
   assignTeacher: vi.fn(),
   createClass: vi.fn(),
   createClassSection: vi.fn(),
+  listActiveOrganizations: vi.fn(),
   listClassSections: vi.fn(),
   listInstitutionClasses: vi.fn(),
   listOrganizationAdminRequests: vi.fn(),
@@ -68,6 +70,10 @@ function authContext(roles = ['ROLE_USER']) {
 beforeEach(() => {
   vi.clearAllMocks()
   listRoleRequests.mockResolvedValue([])
+  listActiveOrganizations.mockResolvedValue([
+    { id: 'org-1', name: 'North Academy', code: 'NORTH' },
+    { id: 'org-admin', name: 'Admin Academy', code: 'ADMIN' },
+  ])
   listReviewInbox.mockResolvedValue([])
   listOrganizationAdminRequests.mockResolvedValue([])
   listOrganizationInstitutions.mockResolvedValue([
@@ -248,9 +254,11 @@ describe('role request UI', () => {
     const user = userEvent.setup()
     render(<RoleRequestCenter authContext={authContext()} />)
 
-    await user.type(screen.getByLabelText('Organization ID'), 'org-1')
-    await user.click(screen.getByRole('button', { name: 'Find institutions' }))
+    await user.type(screen.getByLabelText('Search organizations'), 'North')
+    await screen.findByRole('option', { name: 'North Academy (NORTH)' })
+    await user.selectOptions(screen.getByLabelText('Organization'), 'org-1')
     await user.selectOptions(screen.getByLabelText('Requested role'), 'STUDENT')
+    await screen.findByRole('option', { name: 'North Campus (NORTH)' })
     await user.selectOptions(screen.getByLabelText('Institution'), 'institution-1')
     await waitFor(() => expect(listInstitutionClasses).toHaveBeenCalledWith('institution-1'))
     await user.selectOptions(await screen.findByLabelText('Class / grade'), 'class-1')
@@ -288,7 +296,8 @@ describe('role request UI', () => {
     const user = userEvent.setup()
     render(<RoleRequestCenter authContext={authContext()} />)
 
-    await user.type(screen.getByLabelText('Organization ID'), 'org-admin')
+    await screen.findByRole('option', { name: 'Admin Academy (ADMIN)' })
+    await user.selectOptions(screen.getByLabelText('Organization'), 'org-admin')
     await user.selectOptions(screen.getByLabelText('Requested role'), 'ORGANIZATION_ADMIN')
     expect(screen.getByText(/reviewed by the ClassPilot Super Admin/i)).toBeTruthy()
     await user.click(screen.getByRole('button', { name: 'Submit request' }))
@@ -317,7 +326,8 @@ describe('role request UI', () => {
     ])
     render(<RoleRequestCenter authContext={authContext()} />)
 
-    await user.type(screen.getByLabelText('Organization ID'), 'org-1')
+    await screen.findByRole('option', { name: 'North Academy (NORTH)' })
+    await user.selectOptions(screen.getByLabelText('Organization'), 'org-1')
     await user.selectOptions(screen.getByLabelText('Requested role'), 'INSTITUTION_ADMIN')
     expect(await screen.findByRole('option', { name: 'North Campus (NORTH)' })).toBeTruthy()
     expect(screen.getByRole('option', { name: 'South Campus (SOUTH)' })).toBeTruthy()
@@ -360,6 +370,23 @@ describe('role request UI', () => {
 
     const card = await screen.findByRole('article')
     expect(within(card).getByText('@north.owner (Organization owner), @north.admin (Organization admin)')).toBeTruthy()
+  })
+
+  it('offers students a dashboard action after their enrollment request is approved', async () => {
+    const user = userEvent.setup()
+    const onOpenStudentDashboard = vi.fn()
+    listRoleRequests.mockResolvedValue([{ ...studentRequest, status: 'APPROVED' }])
+    render(
+      <RoleRequestCenter
+        authContext={authContext()}
+        onOpenStudentDashboard={onOpenStudentDashboard}
+      />,
+    )
+
+    await user.click(screen.getByRole('tab', { name: /My requests/ }))
+    await user.click(await screen.findByRole('button', { name: 'Open student dashboard' }))
+
+    expect(onOpenStudentDashboard).toHaveBeenCalledWith('org-1')
   })
 
   it('lets platform admins review Institution Admin requests with full organization and institution details', async () => {

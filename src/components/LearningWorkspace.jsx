@@ -84,13 +84,36 @@ function StudentLearning({ username }) {
       {!data && !error && <p role="status">Loading your learning records…</p>}
       {data && (
         <div className="learning-student-records">
+          {data.institutions?.length > 0 && (
+            <section className="learning-record-section" aria-labelledby="student-institutions-heading">
+              <h2 id="student-institutions-heading">My organizations &amp; institutions</h2>
+              <div className="learning-record-list">
+                {data.institutions.map((institution) => (
+                  <article
+                    className="learning-record"
+                    key={institution.institutionId}
+                  >
+                    <div>
+                      <strong>{institution.institutionName}</strong>
+                      <small>{institution.institutionType?.replaceAll('_', ' ')}</small>
+                    </div>
+                    <span>{institution.organizationName}</span>
+                  </article>
+                ))}
+              </div>
+            </section>
+          )}
           <section className="learning-record-section">
             <h2>Attendance</h2>
             {data.attendance.length ? (
               <div className="learning-record-list">
                 {data.attendance.map((entry) => (
                   <article className="learning-record" key={`${entry.classId}-${entry.date}`}>
-                    <div><strong>{entry.className}</strong><small>{entry.date} · {entry.sectionName || 'Class'}</small></div>
+                    <div>
+                      <strong>{entry.className}</strong>
+                      <small>{entry.date} · {entry.sectionName || 'Class'}</small>
+                      <small>{entry.organizationName} · {entry.institutionName}</small>
+                    </div>
                     <span className={`learning-status status-${(entry.status || 'unknown').toLowerCase()}`}>
                       {entry.status || 'Not recorded'}
                     </span>
@@ -105,7 +128,11 @@ function StudentLearning({ username }) {
               <div className="learning-record-list">
                 {data.results.map((result) => (
                   <article className="learning-record" key={result.resultId}>
-                    <div><strong>{result.assessmentTitle}</strong><small>{result.className} · {result.assessmentDate}</small></div>
+                    <div>
+                      <strong>{result.assessmentTitle}</strong>
+                      <small>{result.className} · {result.assessmentDate}</small>
+                      <small>{result.organizationName} · {result.institutionName}</small>
+                    </div>
                     <span className="learning-result-score">{result.score} / {result.maximumScore}<small>{result.percentage}%</small></span>
                   </article>
                 ))}
@@ -118,7 +145,11 @@ function StudentLearning({ username }) {
               <div className="learning-record-list">
                 {data.achievements.map((achievement) => (
                   <article className="learning-record" key={achievement.achievementId}>
-                    <div><strong>{achievement.title}</strong><small>{achievement.className} · {achievement.date}</small></div>
+                    <div>
+                      <strong>{achievement.title}</strong>
+                      <small>{achievement.className} · {achievement.date}</small>
+                      <small>{achievement.organizationName} · {achievement.institutionName}</small>
+                    </div>
                     <span className="learning-status status-present">{achievement.category}</span>
                   </article>
                 ))}

@@ -4,6 +4,7 @@ import {
   assignTeacher,
   createClass,
   createClassSection,
+  listActiveOrganizations,
   listClassSections,
   listInstitutionClasses,
   listOrganizationAdminRequests,
@@ -38,11 +39,13 @@ function formatRecipientRole(role) {
     ADMIN: 'Organization admin',
     ORGANIZATION_ADMIN: 'Organization admin',
     ORGANIZATION_OWNER: 'Organization owner',
+    CLASS_TEACHER: 'Class teacher',
+    INSTITUTION_ADMIN: 'Institution admin',
   }
   return labels[role] || role.replaceAll('_', ' ')
 }
 
-function RequestCard({ request, reviewer, onEdit, onMessage, onReview }) {
+function RequestCard({ request, reviewer, onEdit, onMessage, onReview, onOpenStudentDashboard }) {
   const [message, setMessage] = useState('')
   const [isSending, setIsSending] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
@@ -159,6 +162,19 @@ function RequestCard({ request, reviewer, onEdit, onMessage, onReview }) {
         ))}
         {request.messages.length === 0 && <p className="request-thread-empty">No messages yet.</p>}
       </div>
+
+      {!reviewer && request.requestedRole === 'STUDENT' && request.status === 'APPROVED'
+        && onOpenStudentDashboard && (
+        <div className="request-actions">
+          <button
+            className="request-button request-button-primary"
+            onClick={() => onOpenStudentDashboard(request.organizationId)}
+            type="button"
+          >
+            Open student dashboard
+          </button>
+        </div>
+      )}
 
       {!reviewer && (request.status === 'PENDING' || request.status === 'NEEDS_INFORMATION') && (
         <div className="request-actions">
@@ -464,7 +480,11 @@ function EditRequestForm({ request, onSave, onCancel }) {
   )
 }
 
-export default function RoleRequestCenter({ authContext, initialTab = 'request' }) {
+export default function RoleRequestCenter({
+  authContext,
+  initialTab = 'request',
+  onOpenStudentDashboard,
+}) {
   const isSuperAdmin = authContext.roles.includes('ROLE_SUPER_ADMIN')
   const isScopedInstitutionAdmin = authContext.roles.includes('ROLE_INSTITUTION_ADMIN')
     && !authContext.roles.includes('ROLE_ADMIN')
@@ -493,9 +513,11 @@ export default function RoleRequestCenter({ authContext, initialTab = 'request' 
   )
   const [institutionId, setInstitutionId] = useState('')
   const [institutionSearch, setInstitutionSearch] = useState('')
+  const [organizationSearch, setOrganizationSearch] = useState('')
   const [classId, setClassId] = useState('')
   const [sectionId, setSectionId] = useState('')
   const [institutionOptions, setInstitutionOptions] = useState([])
+  const [availableOrganizations, setAvailableOrganizations] = useState([])
   const [classOptions, setClassOptions] = useState([])
   const [sectionOptions, setSectionOptions] = useState([])
   const [mine, setMine] = useState([])
@@ -525,7 +547,29 @@ export default function RoleRequestCenter({ authContext, initialTab = 'request' 
   const isOrgAdminRequest = role === 'ORGANIZATION_ADMIN'
   const needsInstitution = Boolean(role && !isOrgAdminRequest)
   const needsClass = role === 'STUDENT'
-  const organizations = useMemo(() => authContext.organizations || [], [authContext.organizations])
+  const memberOrganizations = useMemo(() => authContext.organizations || [], [authContext.organizations])
+  const organizations = useMemo(() => {
+    const byId = new Map()
+    for (const organization of availableOrganizations) {
+      byId.set(organization.id, organization)
+    }
+    for (const organization of memberOrganizations) {
+      byId.set(organization.organizationId, {
+        id: organization.organizationId,
+        name: organization.name,
+        code: organization.code || '',
+      })
+    }
+    return [...byId.values()]
+  }, [availableOrganizations, memberOrganizations])
+  const filteredOrganizationOptions = useMemo(() => {
+    const query = organizationSearch.trim().toLocaleLowerCase()
+    if (!query) return organizations
+    return organizations.filter((organization) => (
+      organization.name.toLocaleLowerCase().includes(query)
+      || organization.code.toLocaleLowerCase().includes(query)
+    ))
+  }, [organizationSearch, organizations])
   const filteredInstitutionOptions = useMemo(() => {
     const query = institutionSearch.trim().toLocaleLowerCase()
     if (!query) return institutionOptions
@@ -578,6 +622,13 @@ export default function RoleRequestCenter({ authContext, initialTab = 'request' 
 
   useEffect(() => {
     let active = true
+    listActiveOrganizations()
+      .then((options) => {
+        if (active) setAvailableOrganizations(options)
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message)
+      })
     loadRequestLists()
       .then(([ownRequests, reviewRequests, allAdminRequests]) => {
         if (!active) return
@@ -635,12 +686,12 @@ export default function RoleRequestCenter({ authContext, initialTab = 'request' 
   }, [organizationId])
 
   useEffect(() => {
-    if (role !== 'INSTITUTION_ADMIN' || !organizationId.trim()) return undefined
+    if (!needsInstitution || !organizationId.trim()) return undefined
     const timeoutId = window.setTimeout(() => {
       loadInstitutions(organizationId)
     }, 250)
     return () => window.clearTimeout(timeoutId)
-  }, [loadInstitutions, organizationId, role])
+  }, [loadInstitutions, needsInstitution, organizationId])
 
   async function loadClasses(nextInstitutionId) {
     setInstitutionId(nextInstitutionId)
@@ -942,29 +993,37 @@ export default function RoleRequestCenter({ authContext, initialTab = 'request' 
           </div>
           <div className="request-form-grid">
             <label>
-              Organization ID
+              Search organizations
               <input
                 autoComplete="off"
-                list="known-organizations"
+                onChange={(event) => setOrganizationSearch(event.target.value)}
+                placeholder="Search by organization name or code"
+                value={organizationSearch}
+              />
+            </label>
+            <label>
+              Organization
+              <select
                 onChange={(event) => {
                   setOrganizationId(event.target.value)
                   setInstitutionOptions([])
                   setInstitutionId('')
                   setInstitutionSearch('')
                 }}
-                placeholder="Paste the ID shared by your organization"
                 required
                 value={organizationId}
-              />
-              <datalist id="known-organizations">
-                {organizations.map((organization) => (
-                  <option key={organization.organizationId} value={organization.organizationId}>{organization.name}</option>
+              >
+                <option value="">Choose an organization</option>
+                {filteredOrganizationOptions.map((organization) => (
+                  <option key={organization.id} value={organization.id}>
+                    {organization.name}{organization.code ? ` (${organization.code})` : ''}
+                  </option>
                 ))}
-              </datalist>
+              </select>
+              {organizations.length > 0 && filteredOrganizationOptions.length === 0 && (
+                <span className="request-hint">No organizations match your search.</span>
+              )}
             </label>
-            <button className="request-button request-button-secondary load-options" onClick={() => loadInstitutions()} type="button">
-              Find institutions
-            </button>
             <label>
               Requested role
               <select onChange={(event) => setRole(event.target.value)} required value={role}>
@@ -1051,7 +1110,7 @@ export default function RoleRequestCenter({ authContext, initialTab = 'request' 
                 : role === 'INSTITUTION_ADMIN'
                   ? 'Institution administrator requests go to Organization Admins; a platform administrator can also review them.'
                 : role === 'STUDENT'
-                  ? 'Student requests go to teachers and Institution Admins for the selected institution.'
+                  ? 'Student requests go to the selected division’s class teacher or an Institution Admin.'
                   : role === 'TEACHER'
                     ? 'Teacher requests go to an Institution Admin for the selected institution.'
                     : role === 'PARENT'
@@ -1072,6 +1131,7 @@ export default function RoleRequestCenter({ authContext, initialTab = 'request' 
           reviewer={false}
           onEdit={handleEdit}
           onMessage={handleMessage}
+          onOpenStudentDashboard={onOpenStudentDashboard}
         />
       )}
 
@@ -1115,6 +1175,13 @@ export default function RoleRequestCenter({ authContext, initialTab = 'request' 
                     value={organizationId}
                   />
                 </label>
+                <datalist id="known-organizations">
+                  {memberOrganizations.map((organization) => (
+                    <option key={organization.organizationId} value={organization.organizationId}>
+                      {organization.name}
+                    </option>
+                  ))}
+                </datalist>
                 <button
                   className="request-button request-button-secondary"
                   onClick={() => loadManagerInstitutions(organizationId)}
@@ -1237,7 +1304,15 @@ export default function RoleRequestCenter({ authContext, initialTab = 'request' 
   )
 }
 
-function RequestList({ requests, empty, reviewer, onEdit, onMessage, onReview }) {
+function RequestList({
+  requests,
+  empty,
+  reviewer,
+  onEdit,
+  onMessage,
+  onReview,
+  onOpenStudentDashboard,
+}) {
   if (requests.length === 0) return <div className="request-empty">{empty}</div>
   return (
     <div className="role-request-list">
@@ -1247,6 +1322,7 @@ function RequestList({ requests, empty, reviewer, onEdit, onMessage, onReview })
           onEdit={onEdit}
           onMessage={onMessage}
           onReview={onReview}
+          onOpenStudentDashboard={onOpenStudentDashboard}
           request={request}
           reviewer={reviewer}
         />

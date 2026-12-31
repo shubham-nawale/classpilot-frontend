@@ -8,6 +8,7 @@ import {
   signInWithGoogle,
 } from './services/firebaseAuth'
 import { SESSION_EXPIRED_EVENT } from './services/api'
+import { listReviewInbox, listRoleRequests } from './services/roleRequestService'
 
 vi.mock('./services/firebaseAuth', () => ({
   clearPhoneRecaptcha: vi.fn(),
@@ -23,6 +24,7 @@ vi.mock('./services/roleRequestService', () => ({
   assignTeacher: vi.fn().mockResolvedValue(undefined),
   createClass: vi.fn().mockResolvedValue(undefined),
   createClassSection: vi.fn().mockResolvedValue(undefined),
+  listActiveOrganizations: vi.fn().mockResolvedValue([]),
   listClassSections: vi.fn().mockResolvedValue([]),
   listInstitutionClasses: vi.fn().mockResolvedValue([]),
   listOrganizationAdminRequests: vi.fn().mockResolvedValue([]),
@@ -114,6 +116,8 @@ async function fillSignupForm(user, { password = 'good-password-123', confirmPas
 afterEach(() => {
   vi.unstubAllGlobals()
   vi.clearAllMocks()
+  vi.mocked(listReviewInbox).mockResolvedValue([])
+  vi.mocked(listRoleRequests).mockResolvedValue([])
   window.sessionStorage.clear()
 })
 
@@ -353,6 +357,40 @@ describe('registration entry points', () => {
 })
 
 describe('login entry point', () => {
+  it('shows request badges and notifications for review activity', async () => {
+    const organizations = [{
+      organizationId: 'org-1',
+      name: 'North Academy',
+      roles: ['ROLE_INSTITUTION_ADMIN'],
+      institutions: [{
+        institutionId: 'institution-1',
+        name: 'North Campus',
+        roles: ['ROLE_INSTITUTION_ADMIN'],
+      }],
+    }]
+    window.sessionStorage.setItem('classpilot.auth.token', testJwt('institution.admin', {
+      roles: ['ROLE_USER', 'ROLE_INSTITUTION_ADMIN'],
+      organizations,
+      activeOrganizationId: 'org-1',
+    }))
+    window.sessionStorage.setItem('classpilot.auth.username', 'institution.admin')
+    vi.mocked(listReviewInbox).mockResolvedValue([{
+      id: 'request-1',
+      requesterName: 'Sam Student',
+      requesterUsername: 'sam.student',
+      requestedRole: 'STUDENT',
+      status: 'PENDING',
+    }])
+
+    const user = userEvent.setup()
+    render(<App />)
+
+    expect(await screen.findByRole('button', { name: /Role requests.*1 unread/i })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: /Notifications, 1 unread/i }))
+    expect(await screen.findByRole('dialog', { name: 'Notifications' })).toBeTruthy()
+    expect(screen.getByText('New role request')).toBeTruthy()
+  })
+
   it('routes teachers to assigned classes instead of the institution-wide student manager', async () => {
     const organizations = [{
       organizationId: 'org-1',

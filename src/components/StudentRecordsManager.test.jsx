@@ -161,6 +161,7 @@ describe('student records manager', () => {
     await waitFor(() => expect(listInstitutionClasses).toHaveBeenCalledWith('institution-1'))
     expect(await screen.findByRole('heading', { name: 'Student records' })).toBeTruthy()
     expect(await screen.findByText('Taylor Student')).toBeTruthy()
+    expect(screen.getByRole('table', { name: 'Student records' }).textContent).toContain('NORTH-2026-001')
     expect(screen.getByText(/Grade 8.*A/)).toBeTruthy()
     expect(screen.queryByText('Edit student and guardian details')).toBeNull()
     expect(listInstitutionStudentRoster).toHaveBeenCalledWith('institution-1')

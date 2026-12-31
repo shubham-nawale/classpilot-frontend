@@ -3401,6 +3401,253 @@
   background: #e4effb;
 }
 
+.workspace-sidebar nav button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.workspace-nav-badge,
+.notification-bell-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  color: #fff;
+  background: #d85b54;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 18px;
+}
+
+.workspace-topbar-actions,
+.notification-center {
+  display: flex;
+  align-items: center;
+}
+
+.workspace-topbar-actions {
+  gap: 12px;
+}
+
+.notification-center {
+  position: relative;
+}
+
+.notification-bell {
+  position: relative;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #dce8f5;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #fff;
+  cursor: pointer;
+  font-size: 16px;
+}
+
+.notification-bell-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  border: 2px solid #fff;
+}
+
+.notification-popover {
+  position: absolute;
+  z-index: 30;
+  top: 44px;
+  right: 0;
+  width: min(330px, calc(100vw - 32px));
+  border: 1px solid #dce8f5;
+  border-radius: 10px;
+  background: #fff;
+  box-shadow: 0 14px 34px rgba(49, 73, 104, 0.16);
+  overflow: hidden;
+}
+
+.notification-popover header {
+  padding: 12px 14px;
+  border-bottom: 1px solid #edf2f7;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #31556f;
+  font-size: 12px;
+}
+
+.notification-popover header button {
+  border: 0;
+  color: #3973b9;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.notification-list {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.notification-list button {
+  width: 100%;
+  padding: 12px 14px;
+  border: 0;
+  border-bottom: 1px solid #f0f4f8;
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  color: #526a82;
+  background: #fff;
+  cursor: pointer;
+  font: inherit;
+}
+
+.notification-list button:hover {
+  background: #f6f9fd;
+}
+
+.notification-list strong {
+  color: #31556f;
+  font-size: 11px;
+}
+
+.notification-list span,
+.notification-empty {
+  color: #74889b;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.notification-empty {
+  margin: 0;
+  padding: 22px 14px;
+  text-align: center;
+}
+
+.role-dashboard {
+  animation: dashboard-enter 420ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.workspace-sidebar {
+  animation: sidebar-enter 480ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.workspace-topbar {
+  animation: dashboard-content-enter 420ms 70ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.workspace-content > * {
+  animation: dashboard-content-enter 460ms 120ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.workspace-sidebar nav button {
+  transition: color 160ms ease, background 160ms ease, transform 160ms ease;
+}
+
+.workspace-sidebar nav button:hover {
+  transform: translateX(3px);
+}
+
+.workspace-nav-badge,
+.notification-bell-badge {
+  animation: badge-pop 260ms cubic-bezier(0.2, 1.4, 0.5, 1) both;
+}
+
+.notification-bell {
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.notification-bell:hover {
+  transform: translateY(-2px);
+  border-color: #a9c6e4;
+  box-shadow: 0 5px 14px rgba(48, 87, 128, 0.13);
+}
+
+.notification-popover {
+  transform-origin: top right;
+  animation: notification-popover-enter 180ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.notification-list button {
+  transition: background 150ms ease, padding-left 150ms ease;
+}
+
+.notification-list button:hover {
+  padding-left: 18px;
+}
+
+.admin-table-scroll {
+  animation: dashboard-content-enter 420ms 100ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
+.admin-data-table tbody tr {
+  animation: table-row-enter 360ms both;
+  transition: background-color 150ms ease;
+}
+
+.admin-data-table tbody tr:nth-child(1) { animation-delay: 80ms; }
+.admin-data-table tbody tr:nth-child(2) { animation-delay: 115ms; }
+.admin-data-table tbody tr:nth-child(3) { animation-delay: 150ms; }
+.admin-data-table tbody tr:nth-child(4) { animation-delay: 185ms; }
+.admin-data-table tbody tr:nth-child(5) { animation-delay: 220ms; }
+
+.admin-data-table tbody tr:hover {
+  background-color: #f6faff;
+}
+
+.workspace-content .request-button,
+.workspace-content .request-refresh,
+.workspace-content .overview-link-button {
+  transition: transform 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+}
+
+.workspace-content .request-button:hover:not(:disabled),
+.workspace-content .request-refresh:hover:not(:disabled),
+.workspace-content .overview-link-button:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(48, 87, 128, 0.12);
+}
+
+@keyframes dashboard-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes sidebar-enter {
+  from { opacity: 0; transform: translateX(-8px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes dashboard-content-enter {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes notification-popover-enter {
+  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes badge-pop {
+  from { opacity: 0; transform: scale(0.55); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes table-row-enter {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
 .workspace-sidebar nav button:focus-visible,
 .overview-quick-actions button:focus-visible,
 .overview-link-button:focus-visible {
@@ -3480,6 +3727,110 @@
 .workspace-content .student-profile-card,
 .workspace-content .institution-list-item {
   border-color: #dce8f5;
+}
+
+.admin-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid #e4e9e2;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.admin-data-table {
+  width: 100%;
+  border-collapse: collapse;
+  color: var(--ink);
+  font-size: 12px;
+  text-align: left;
+}
+
+.admin-data-table th,
+.admin-data-table td {
+  min-width: 110px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #edf0eb;
+  vertical-align: middle;
+}
+
+.admin-data-table thead th {
+  color: #68766b;
+  background: #f7f9f6;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-data-table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.admin-data-table tbody th {
+  font-weight: 650;
+}
+
+.admin-table-secondary {
+  margin-top: 4px;
+  display: block;
+  color: #78837a;
+  font-size: 10px;
+  font-weight: 400;
+}
+
+.admin-table-actions,
+.admin-table-edit-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.admin-table-actions select,
+.admin-table-edit-form input {
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid #dfe5dc;
+  border-radius: 6px;
+  color: var(--ink);
+  background: #fff;
+  font: inherit;
+}
+
+.admin-table-edit-form label {
+  min-width: 180px;
+  display: grid;
+  gap: 5px;
+  color: #536258;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.admin-data-table details summary {
+  color: #3567a2;
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.admin-data-table .student-profile-editor {
+  min-width: 320px;
+  margin-top: 10px;
+}
+
+.student-roster .admin-table-scroll {
+  margin-top: 12px;
+}
+
+@media (max-width: 720px) {
+  .admin-table-actions,
+  .admin-table-edit-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .admin-table-edit-form label,
+  .admin-table-actions select {
+    width: 100%;
+  }
 }
 
 .workspace-overview {

@@ -511,26 +511,51 @@ export default function StudentRecordsManager({
           <h3 id="student-roster-title">Student records</h3>
           {!selectedInstitutionId && <p>Select an institution to view its roster.</p>}
           {selectedInstitutionId && students.length === 0 && <p>No student records found for this institution.</p>}
-          {students.map((profile) => (
-            <article className="student-profile-card" key={profileId(profile)}>
-              <div><h4>{displayName(profile)}</h4><p>Admission no. {profile.admissionNumber || '—'} · GRN {profile.generalRegisterNumber || '—'}</p></div>
-              {profile.classPlacements?.length > 0 && (
-                <p>Class / division: {profile.classPlacements.map((placement) => (
-                  `${placement.className}${placement.sectionName ? ` · ${placement.sectionName}` : ''}`
-                )).join(', ')}</p>
-              )}
-              {canManageProfiles && profile.profileId && (
-                <details><summary>Edit student and guardian details</summary>
-                  <StudentEditor
-                    classes={classes}
-                    onSave={saveStudent}
-                    profile={profile}
-                    saving={savingId === profileId(profile)}
-                  />
-                </details>
-              )}
-            </article>
-          ))}
+          {students.length > 0 && (
+            <div className="admin-table-scroll">
+              <table className="admin-data-table">
+                <caption className="sr-only">Student records</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Student</th>
+                    <th scope="col">Admission no.</th>
+                    <th scope="col">GRN</th>
+                    <th scope="col">Class / division</th>
+                    {canManageProfiles && <th scope="col">Record</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {students.map((profile) => (
+                    <tr key={profileId(profile)}>
+                      <th scope="row">{displayName(profile)}</th>
+                      <td>{profile.admissionNumber || '—'}</td>
+                      <td>{profile.generalRegisterNumber || '—'}</td>
+                      <td>{profile.classPlacements?.length > 0
+                        ? profile.classPlacements.map((placement) => (
+                          `${placement.className}${placement.sectionName ? ` · ${placement.sectionName}` : ''}`
+                        )).join(', ')
+                        : '—'}</td>
+                      {canManageProfiles && (
+                        <td>
+                          {profile.profileId && (
+                            <details>
+                              <summary>Edit student and guardian details</summary>
+                              <StudentEditor
+                                classes={classes}
+                                onSave={saveStudent}
+                                profile={profile}
+                                saving={savingId === profileId(profile)}
+                              />
+                            </details>
+                          )}
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </section>
       )}
     </section>

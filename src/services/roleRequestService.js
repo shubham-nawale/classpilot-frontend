@@ -15,6 +15,11 @@ export async function listOrganizationAdminRequests() {
   return response.data
 }
 
+export async function listActiveOrganizations() {
+  const response = await apiRequest('/api/v1/role-requests/organizations')
+  return response.data
+}
+
 export async function listOrganizationInstitutions(organizationId) {
   const response = await apiRequest(
     `/api/v1/role-requests/organizations/${encodeURIComponent(organizationId)}/institutions`,

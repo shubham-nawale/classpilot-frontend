@@ -190,56 +190,75 @@ export default function RoleAssignmentManager({ authContext }) {
         {!loading && assignments.length === 0 && !error ? (
           <p className="institution-empty">No active role assignments in this scope.</p>
         ) : (
-          <div className="institution-list">
-            {assignments.map((assignment) => {
+          <div className="admin-table-scroll">
+            <table className="admin-data-table">
+              <caption className="sr-only">Role assignments</caption>
+              <thead>
+                <tr>
+                  <th scope="col">User</th>
+                  <th scope="col">Scope</th>
+                  <th scope="col">Current role</th>
+                  <th scope="col">Manage</th>
+                </tr>
+              </thead>
+              <tbody>
+                {assignments.map((assignment) => {
               const key = assignmentKey(assignment)
               const selectedRole = editedRoles[key] || assignment.role
               return (
-                <article className="institution-list-item role-assignment-item" key={key}>
-                  <div className="institution-list-name">
-                    <strong>{assignment.displayName}</strong>
-                    <span>@{assignment.username} · {assignment.scopeName} · {formatRole(assignment.role)}</span>
-                  </div>
-                  {assignment.canEdit && (
-                    <div className="role-assignment-actions">
-                      <label>
-                        Role
-                        <select
-                          aria-label={`Role for ${assignment.username}`}
-                          onChange={(event) => setEditedRoles((current) => ({
-                            ...current,
-                            [key]: event.target.value,
-                          }))}
-                          value={selectedRole}
-                        >
-                          {assignment.allowedRoles.map((role) => (
-                            <option key={role} value={role}>{formatRole(role)}</option>
-                          ))}
-                        </select>
-                      </label>
-                      <button
-                        className="request-button request-button-primary"
-                        disabled={loading || savingKey === key || selectedRole === assignment.role}
-                        onClick={() => saveRole(assignment)}
-                        type="button"
-                      >
-                        Save role
-                      </button>
-                    </div>
-                  )}
-                  {assignment.canRevoke && (
-                    <button
-                      className="request-button request-button-danger"
-                      disabled={loading || savingKey === key}
-                      onClick={() => revokeRole(assignment)}
-                      type="button"
-                    >
-                      Revoke role
-                    </button>
-                  )}
-                </article>
+                  <tr key={key}>
+                    <th scope="row">
+                      {assignment.displayName}
+                      <span className="admin-table-secondary">@{assignment.username}</span>
+                    </th>
+                    <td>{assignment.scopeName}</td>
+                    <td>{formatRole(assignment.role)}</td>
+                    <td>
+                      <div className="admin-table-actions">
+                        {assignment.canEdit && (
+                          <>
+                            <label>
+                              <span className="visually-hidden">Role for {assignment.username}</span>
+                              <select
+                                aria-label={`Role for ${assignment.username}`}
+                                onChange={(event) => setEditedRoles((current) => ({
+                                  ...current,
+                                  [key]: event.target.value,
+                                }))}
+                                value={selectedRole}
+                              >
+                                {assignment.allowedRoles.map((role) => (
+                                  <option key={role} value={role}>{formatRole(role)}</option>
+                                ))}
+                              </select>
+                            </label>
+                            <button
+                              className="request-button request-button-primary"
+                              disabled={loading || savingKey === key || selectedRole === assignment.role}
+                              onClick={() => saveRole(assignment)}
+                              type="button"
+                            >
+                              Save role
+                            </button>
+                          </>
+                        )}
+                        {assignment.canRevoke && (
+                          <button
+                            className="request-button request-button-danger"
+                            disabled={loading || savingKey === key}
+                            onClick={() => revokeRole(assignment)}
+                            type="button"
+                          >
+                            Revoke role
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
               )
             })}
+              </tbody>
+            </table>
           </div>
         )}
       </div>

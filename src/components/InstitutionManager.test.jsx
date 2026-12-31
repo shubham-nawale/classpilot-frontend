@@ -61,6 +61,9 @@ describe('institution manager', () => {
     render(<InstitutionManager authContext={makeAuthContext()} />)
 
     expect(await screen.findByText('North Campus')).toBeTruthy()
+    expect(screen.getByRole('table', { name: 'Organization institutions' }).textContent).toContain('NORTH')
+    expect(screen.getByRole('table', { name: 'Organizations in your access scope' }).textContent)
+      .toContain('North Academy')
     expect(listInstitutions).toHaveBeenCalledWith('org-1')
     expect(screen.getByLabelText('Organization').value).toBe('North Academy')
 
@@ -108,7 +111,7 @@ describe('institution manager', () => {
     const user = userEvent.setup()
     render(<InstitutionManager authContext={makeAuthContext()} />)
 
-    const item = (await screen.findByText('North Campus')).closest('article')
+    const item = (await screen.findByText('North Campus')).closest('tr')
     await user.click(within(item).getByRole('button', { name: 'Rename' }))
     const nameInput = within(item).getByLabelText('Institution name')
     await user.clear(nameInput)

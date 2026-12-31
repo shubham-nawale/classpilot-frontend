@@ -89,9 +89,39 @@ beforeEach(() => {
 describe('learning workspace', () => {
   it('shows only the signed-in student learning records', async () => {
     getMyLearning.mockResolvedValue({
-      attendance: [{ classId: 'class-1', className: 'Grade 8', date: '2026-03-01', status: 'PRESENT' }],
-      results: [{ resultId: 'result-1', className: 'Grade 8', assessmentTitle: 'Science', score: 18, maximumScore: 20, percentage: 90 }],
-      achievements: [{ achievementId: 'achievement-1', className: 'Grade 8', title: 'Curiosity award', category: 'Academic', date: '2026-03-02' }],
+      institutions: [{
+        institutionId: 'institution-1',
+        institutionName: 'North Campus',
+        institutionType: 'SCHOOL',
+        organizationName: 'North Academy',
+      }],
+      attendance: [{
+        classId: 'class-1',
+        className: 'Grade 8',
+        date: '2026-03-01',
+        status: 'PRESENT',
+        organizationName: 'North Academy',
+        institutionName: 'North Campus',
+      }],
+      results: [{
+        resultId: 'result-1',
+        className: 'Grade 8',
+        assessmentTitle: 'Science',
+        score: 18,
+        maximumScore: 20,
+        percentage: 90,
+        organizationName: 'North Academy',
+        institutionName: 'North Campus',
+      }],
+      achievements: [{
+        achievementId: 'achievement-1',
+        className: 'Grade 8',
+        title: 'Curiosity award',
+        category: 'Academic',
+        date: '2026-03-02',
+        organizationName: 'North Academy',
+        institutionName: 'North Campus',
+      }],
     })
 
     render(<LearningWorkspace authContext={{ username: 'student.one', roles: ['ROLE_STUDENT'] }} />)
@@ -99,6 +129,9 @@ describe('learning workspace', () => {
     expect(await screen.findByText('Science')).toBeTruthy()
     expect(screen.getByText('Curiosity award')).toBeTruthy()
     expect(screen.getByText(/PRESENT/)).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'My organizations & institutions' })).toBeTruthy()
+    expect(screen.getAllByText('North Academy · North Campus')).toHaveLength(3)
+    expect(screen.getByText('SCHOOL')).toBeTruthy()
     expect(getMyLearning).toHaveBeenCalledOnce()
     expect(listAssignedClasses).not.toHaveBeenCalled()
     expect(listOrganizationClasses).not.toHaveBeenCalled()

@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { createOrganization } from '../services/organizationService'
+import { useEffect, useState } from 'react'
+import { createOrganization, listOrganizations } from '../services/organizationService'
 
 export default function OrganizationCreator({ onCreated }) {
   const [name, setName] = useState('')
@@ -7,6 +7,27 @@ export default function OrganizationCreator({ onCreated }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [created, setCreated] = useState(null)
+  const [organizations, setOrganizations] = useState([])
+  const [loadingOrganizations, setLoadingOrganizations] = useState(true)
+  const [refreshKey, setRefreshKey] = useState(0)
+
+  useEffect(() => {
+    let active = true
+    listOrganizations()
+      .then((items) => {
+        if (!active) return
+        setOrganizations(items.filter((organization) => (
+          !organization.status || organization.status === 'ACTIVE'
+        )))
+      })
+      .catch((loadError) => {
+        if (active) setError(loadError.message)
+      })
+      .finally(() => {
+        if (active) setLoadingOrganizations(false)
+      })
+    return () => { active = false }
+  }, [refreshKey])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -19,6 +40,12 @@ export default function OrganizationCreator({ onCreated }) {
         code: code.trim(),
       })
       setCreated(organization)
+      setOrganizations((current) => (
+        organization.status && organization.status !== 'ACTIVE'
+          ? current
+          : [...current.filter((item) => item.id !== organization.id), organization]
+            .sort((a, b) => a.name.localeCompare(b.name))
+      ))
       setName('')
       setCode('')
       onCreated(organization)
@@ -35,8 +62,20 @@ export default function OrganizationCreator({ onCreated }) {
         <div>
           <p className="eyebrow">PLATFORM ADMINISTRATION</p>
           <h2 id="organization-creator-heading">Organizations</h2>
-          <p>Create an organization, then add its institutions.</p>
+          <p>Review active organizations registered on the platform or create a new one.</p>
         </div>
+        <button
+          className="request-refresh"
+          disabled={loadingOrganizations}
+          onClick={() => {
+            setError('')
+            setLoadingOrganizations(true)
+            setRefreshKey((current) => current + 1)
+          }}
+          type="button"
+        >
+          {loadingOrganizations ? 'Loading…' : 'Refresh organizations'}
+        </button>
       </header>
       <form className="institution-create-form" onSubmit={handleSubmit}>
         <h3>Create an organization</h3>
@@ -75,6 +114,43 @@ export default function OrganizationCreator({ onCreated }) {
         <p className="request-alert request-alert-success" role="status">
           {created.name} was created. Organization ID: <code>{created.id}</code>
         </p>
+      )}
+      <div className="institution-list-heading">
+        <h3>Active organizations</h3>
+        <span>{organizations.length} shown</span>
+      </div>
+      {loadingOrganizations ? (
+        <p className="institution-empty" role="status">Loading organizations…</p>
+      ) : organizations.length === 0 ? (
+        <p className="institution-empty">No active organizations found.</p>
+      ) : (
+        <div className="admin-table-scroll">
+          <table className="admin-data-table">
+            <caption className="sr-only">Active organizations</caption>
+            <thead>
+              <tr>
+                <th scope="col">Organization</th>
+                <th scope="col">Code</th>
+                <th scope="col">Organization ID</th>
+                <th scope="col">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {organizations.map((organization) => (
+                <tr key={organization.id || organization.organizationId}>
+                  <th scope="row">{organization.name}</th>
+                  <td>{organization.code || '—'}</td>
+                  <td>{organization.id || organization.organizationId}</td>
+                  <td>
+                    <span className="institution-status institution-status-active">
+                      {organization.status || 'ACTIVE'}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </section>
   )
