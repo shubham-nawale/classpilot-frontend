@@ -15,6 +15,8 @@ import {
   submitRoleRequest,
   updateRoleRequest,
 } from '../services/roleRequestService'
+import ClassHierarchyBrowser from './ClassHierarchyBrowser'
+import SearchSuggestions from './SearchSuggestions'
 
 const latestAllowedBirthDate = new Date().toISOString().slice(0, 10)
 
@@ -754,6 +756,19 @@ export default function RoleRequestCenter({
     }
   }
 
+  function selectOrganization(organization) {
+    setOrganizationSearch('')
+    if (organizationId === organization.id) return
+    setOrganizationId(organization.id)
+    setInstitutionOptions([])
+    setInstitutionId('')
+    setInstitutionSearch('')
+    setClassId('')
+    setClassOptions([])
+    setSectionId('')
+    setSectionOptions([])
+  }
+
   async function handleMessage(requestId, message) {
     await addRoleRequestMessage(requestId, message)
     await refresh()
@@ -992,24 +1007,35 @@ export default function RoleRequestCenter({
             <div><h3>Tell us where you belong</h3><p>Your request is routed to the right organization or class reviewers.</p></div>
           </div>
           <div className="request-form-grid">
-            <label>
-              Search organizations
-              <input
-                autoComplete="off"
-                onChange={(event) => setOrganizationSearch(event.target.value)}
-                placeholder="Search by organization name or code"
-                value={organizationSearch}
-              />
-            </label>
+            <div className="searchable-option-field">
+              <label>
+                Search organizations
+                <input
+                  aria-controls="role-request-organization-suggestions"
+                  aria-expanded={organizationSearch.trim().length > 0}
+                  autoComplete="off"
+                  onChange={(event) => setOrganizationSearch(event.target.value)}
+                  placeholder="Search by organization name or code"
+                  value={organizationSearch}
+                />
+              </label>
+              {organizationSearch.trim() && (
+                <div id="role-request-organization-suggestions">
+                  <SearchSuggestions
+                    label="Organizations"
+                    onSelect={selectOrganization}
+                    options={filteredOrganizationOptions}
+                  />
+                </div>
+              )}
+            </div>
             <label>
               Organization
               <select
-                onChange={(event) => {
-                  setOrganizationId(event.target.value)
-                  setInstitutionOptions([])
-                  setInstitutionId('')
-                  setInstitutionSearch('')
-                }}
+                onChange={(event) => selectOrganization(
+                  organizations.find((organization) => organization.id === event.target.value)
+                    || { id: event.target.value },
+                )}
                 required
                 value={organizationId}
               >
@@ -1020,9 +1046,6 @@ export default function RoleRequestCenter({
                   </option>
                 ))}
               </select>
-              {organizations.length > 0 && filteredOrganizationOptions.length === 0 && (
-                <span className="request-hint">No organizations match your search.</span>
-              )}
             </label>
             <label>
               Requested role
@@ -1033,15 +1056,31 @@ export default function RoleRequestCenter({
             </label>
             {needsInstitution && (
               <>
-                <label>
-                  Search institutions
-                  <input
-                    autoComplete="off"
-                    onChange={(event) => setInstitutionSearch(event.target.value)}
-                    placeholder="Search by institution name or code"
-                    value={institutionSearch}
-                  />
-                </label>
+                <div className="searchable-option-field">
+                  <label>
+                    Search institutions
+                    <input
+                      aria-controls="role-request-institution-suggestions"
+                      aria-expanded={institutionSearch.trim().length > 0}
+                      autoComplete="off"
+                      onChange={(event) => setInstitutionSearch(event.target.value)}
+                      placeholder="Search by institution name or code"
+                      value={institutionSearch}
+                    />
+                  </label>
+                  {institutionSearch.trim() && (
+                    <div id="role-request-institution-suggestions">
+                      <SearchSuggestions
+                        label="Institutions"
+                        onSelect={(institution) => {
+                          setInstitutionSearch('')
+                          loadClasses(institution.id)
+                        }}
+                        options={filteredInstitutionOptions}
+                      />
+                    </div>
+                  )}
+                </div>
                 <label>
                   Institution
                   <select
@@ -1057,9 +1096,6 @@ export default function RoleRequestCenter({
                     ))}
                   </select>
                 </label>
-                {institutionOptions.length > 0 && filteredInstitutionOptions.length === 0 && (
-                  <p className="request-hint">No institutions match your search.</p>
-                )}
               </>
             )}
             {needsClass && (
@@ -1147,6 +1183,7 @@ export default function RoleRequestCenter({
 
       {activeTab === 'classes' && canManageClasses && (
         <>
+        <ClassHierarchyBrowser authContext={authContext} />
         <div className="standard-class-setup">
           <div>
             <h3>Quick setup: Standards 5–10</h3>

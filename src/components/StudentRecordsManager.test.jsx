@@ -197,6 +197,11 @@ describe('student records manager', () => {
     )
 
     await user.type(screen.getByLabelText('Search organizations'), 'South')
+    expect(await screen.findByRole('button', { name: 'South Organization' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'South Organization' }))
+    await user.type(screen.getByLabelText('Search institutions'), 'South')
+    expect(await screen.findByRole('button', { name: 'South School (SOUTH)' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'South School (SOUTH)' }))
     await user.selectOptions(screen.getByLabelText('Organization'), 'org-2')
 
     expect(await screen.findByText('South Student')).toBeTruthy()

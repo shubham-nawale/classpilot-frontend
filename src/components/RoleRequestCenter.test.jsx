@@ -255,6 +255,8 @@ describe('role request UI', () => {
     render(<RoleRequestCenter authContext={authContext()} />)
 
     await user.type(screen.getByLabelText('Search organizations'), 'North')
+    expect(await screen.findByRole('button', { name: 'North Academy (NORTH)' })).toBeTruthy()
+    await user.click(screen.getByRole('button', { name: 'North Academy (NORTH)' }))
     await screen.findByRole('option', { name: 'North Academy (NORTH)' })
     await user.selectOptions(screen.getByLabelText('Organization'), 'org-1')
     await user.selectOptions(screen.getByLabelText('Requested role'), 'STUDENT')
@@ -332,8 +334,10 @@ describe('role request UI', () => {
     expect(await screen.findByRole('option', { name: 'North Campus (NORTH)' })).toBeTruthy()
     expect(screen.getByRole('option', { name: 'South Campus (SOUTH)' })).toBeTruthy()
     await user.type(screen.getByLabelText('Search institutions'), 'south')
+    expect(await screen.findByRole('button', { name: 'South Campus (SOUTH)' })).toBeTruthy()
     expect(screen.queryByRole('option', { name: 'North Campus (NORTH)' })).toBeNull()
-    await user.selectOptions(screen.getByLabelText('Institution'), 'institution-2')
+    await user.click(screen.getByRole('button', { name: 'South Campus (SOUTH)' }))
+    expect(screen.getByLabelText('Institution').value).toBe('institution-2')
     await user.click(screen.getByRole('button', { name: 'Submit request' }))
 
     await waitFor(() => expect(submitRoleRequest).toHaveBeenCalledWith({

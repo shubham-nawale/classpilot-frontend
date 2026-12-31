@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { listClassSections, listInstitutionClasses } from '../services/roleRequestService'
 import { listInstitutions } from '../services/institutionService'
 import { listOrganizations } from '../services/organizationService'
+import SearchSuggestions from './SearchSuggestions'
 import {
   downloadStudentImportTemplate,
   importStudents,
@@ -224,7 +225,9 @@ export default function StudentRecordsManager({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const filteredOrganizations = organizations.filter((organization) => (
-    (organization.name || '').toLowerCase().includes(organizationSearch.trim().toLowerCase())
+    `${organization.name || ''} ${organization.code || ''}`
+      .toLowerCase()
+      .includes(organizationSearch.trim().toLowerCase())
   ))
   const activeOrganization = memberOrganizations.find(
     (organization) => organization.organizationId === organizationId,
@@ -367,8 +370,8 @@ export default function StudentRecordsManager({
     }
   }
 
-  async function handleOrganizationSelection(event) {
-    const nextOrganizationId = event.target.value
+  async function selectOrganization(nextOrganizationId) {
+    if (nextOrganizationId === organizationId) return
     const previousOrganizationId = authContext.activeOrganizationId || organizationId
     setOrganizationId(nextOrganizationId)
     setRemoteInstitutions([])
@@ -382,6 +385,10 @@ export default function StudentRecordsManager({
     if (!nextOrganizationId || nextOrganizationId === previousOrganizationId || !onOrganizationChange) return
     const switched = await onOrganizationChange(nextOrganizationId)
     if (switched === false) setOrganizationId(previousOrganizationId)
+  }
+
+  async function handleOrganizationSelection(event) {
+    await selectOrganization(event.target.value)
   }
 
   const previewRows = preview?.rows || preview?.rowResults || preview?.results || []
@@ -402,10 +409,27 @@ export default function StudentRecordsManager({
           <p>Manage placement and student records or validate a spreadsheet before creating accounts.</p></div>
       </div>
       <div className="student-record-filters">
-        <label>Search organizations
-          <input onChange={(event) => setOrganizationSearch(event.target.value)} placeholder="Search by organization name"
-            type="search" value={organizationSearch} />
-        </label>
+        <div className="searchable-option-field">
+          <label>Search organizations
+            <input aria-controls="student-organization-suggestions"
+              aria-expanded={organizationSearch.trim().length > 0}
+              onChange={(event) => setOrganizationSearch(event.target.value)}
+              placeholder="Search by organization name or code"
+              type="search" value={organizationSearch} />
+          </label>
+          {organizationSearch.trim() && (
+            <div id="student-organization-suggestions">
+              <SearchSuggestions
+                label="Organizations"
+                onSelect={(organization) => {
+                  setOrganizationSearch('')
+                  selectOrganization(organization.id)
+                }}
+                options={filteredOrganizations}
+              />
+            </div>
+          )}
+        </div>
         <label>Organization
           <select disabled={isSwitchingOrganization || organizations.length === 0}
             onChange={handleOrganizationSelection} value={organizationId}>
@@ -416,10 +440,28 @@ export default function StudentRecordsManager({
             ))}
           </select>
         </label>
-        <label>Search institutions
-          <input disabled={!organizationId} onChange={(event) => setInstitutionSearch(event.target.value)}
-            placeholder="Search by institution name or code" type="search" value={institutionSearch} />
-        </label>
+        <div className="searchable-option-field">
+          <label>Search institutions
+            <input aria-controls="student-institution-suggestions"
+              aria-expanded={institutionSearch.trim().length > 0}
+              disabled={!organizationId} onChange={(event) => setInstitutionSearch(event.target.value)}
+              placeholder="Search by institution name or code" type="search" value={institutionSearch} />
+          </label>
+          {institutionSearch.trim() && (
+            <div id="student-institution-suggestions">
+              <SearchSuggestions
+                label="Institutions"
+                onSelect={(institution) => {
+                  setInstitutionSearch('')
+                  setInstitutionId(institution.id)
+                  setPreview(null)
+                  setImportResult(null)
+                }}
+                options={filteredInstitutions}
+              />
+            </div>
+          )}
+        </div>
         <label>Institution
         <select disabled={!organizationId || isSwitchingOrganization}
           onChange={(event) => { setInstitutionId(event.target.value); setPreview(null); setImportResult(null) }} value={selectedInstitutionId}>
